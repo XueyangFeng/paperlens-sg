@@ -1,0 +1,7 @@
+node_modules/
+outputs/
+.env*
+*.pem
+*.key
+.ssh/
+.DS_Store
