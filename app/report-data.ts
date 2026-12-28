@@ -1,3 +1,4 @@
+import {highGuide,highKinds} from "./high-risk";
 import {audit,levels,focusItems,eth,sources} from "./audit";
 import {codeItems,codeTotal,scanNotes} from "./code-checks";
 import {citationText,type Citations} from "./citation-report";
@@ -7,8 +8,10 @@ type Row=ReturnType<typeof audit>[number];
 export const warning="分级取决于证据是否充分，以及问题对论文结论的影响。高风险也不等于已经认定学术不端。";
 export const labels=[...levels,"没问题","不适用"];
 export const meaning=["证据较明确，可能影响主要结论","有具体疑点，还需要核实","大概率不影响结论，可能是小差错","已核对，没发现异常","与本文无关，或现有材料无法判断"];
-export const guide=labels.map((s,i)=>s+" · "+meaning[i]).join("。")+"。每项只按最高等级计一次。";
+export const guide=labels.map((s,i)=>s+" · "+meaning[i]).join("。")+"。每项只按最高等级计一次。"+highGuide;
+export const riskName=(x:Row)=>x.highKind?x.status+" · "+x.highKind:x.status;
 export const evidence=(row:Row,f:Row["hits"][number])=>[
+ ["高风险类型",f.highKind||""],["核心结论与依据",f.coreLink||""],
  ["问题分类",f.category||"程序识别的异常"],["证据位置",f.where],["原文与数据",f.evidence],
  ["为什么这样判断", f.reason||row.method||"请结合上方核对结果与原文逐项复查。"],
  ["其他依据",f.corroboration||""],["可能的解释",f.alternative||""],
@@ -25,6 +28,7 @@ export function reportData(r:Report,rows:Row[],pending:boolean,progress:string,c
  const title=(text:string,tone=3)=>blocks.push({kind:"title",text,tone});
  const paragraph=(text:string)=>blocks.push({text});
  const counts=labels.map(name=>({name,n:rows.filter(x=>x.status===name).length}));
+ if(counts[0].n)paragraph("高风险分类　"+highKinds.map(k=>k+" "+rows.filter(x=>x.highKind===k).length+" 项").join("　/　"));
  note(guide);
  const na=counts[4].n,limited=rows.filter(x=>x.status==="不适用"&&!x.note.startsWith("本文不涉及")).length;
  note("不适用 "+na+" 项中，"+(na-limited)+" 项本文不涉及，"+limited+" 项现有材料无法判断。");
@@ -49,7 +53,7 @@ export function reportData(r:Report,rows:Row[],pending:boolean,progress:string,c
  if(flagged.length){
   section("风险与判断依据");
   for(const x of flagged){
-   title(x.status+"   "+x.code+"   "+x.label,labels.indexOf(x.status));
+   title(riskName(x)+"   "+x.code+"   "+x.label,labels.indexOf(x.status));
    paragraph(x.brief||x.note);
    if(x.brief)note(x.note);
    for(const [i,f] of x.hits.entries()){
@@ -78,7 +82,7 @@ export function reportData(r:Report,rows:Row[],pending:boolean,progress:string,c
  }
  section("逐项检查清单");
  for(const x of rows){
-  blocks.push({kind:"rule",text:[x.code,x.status,x.group,x.label].join("   ")});
+  blocks.push({kind:"rule",text:[x.code,riskName(x),x.group,x.label].join("   ")});
   note(x.note||x.method||x.status);
   for(const f of x.cleared)note(["已排除的候选",f.where,f.evidence,f.reason].filter(Boolean).join("　"));
  }

@@ -10,9 +10,17 @@ async function request(url:string,method="GET",data?:object){
  return value;
 }
 
-export function useFeedback(id?:string){
- const [answers,set]=useState<Answers>(),[error,fail]=useState(false),[retry,reload]=useState(0);
- const url=id?"/api/feedback?id="+encodeURIComponent(id):"";
+const trialKey="paperlens:sample:feedback:v1";
+function readTrial():Answers{
+ try{
+  const data:Answers=JSON.parse(sessionStorage.getItem(trialKey)||"{}");
+  return Object.fromEntries(Object.entries(data).filter(([,v])=>
+   (v?.verdict==="correct"||v?.verdict==="false_positive")&&typeof v.reason==="string"&&v.stamp===0));
+ }catch{return {}}
+}
+export function useFeedback(id?:string,trial=false){
+ const [answers,set]=useState<Answers|undefined>(()=>trial?readTrial():undefined),[error,fail]=useState(false),[retry,reload]=useState(0);
+ const url=id&&!trial?"/api/feedback?id="+encodeURIComponent(id):"";
  useEffect(()=>{
   if(!url)return;
   let live=true;
@@ -21,15 +29,23 @@ export function useFeedback(id?:string){
   return ()=>{live=false};
  },[url,retry]);
  async function save(code:string,value?:Feedback){
+  if(trial){
+   const updated={...answers,[code]:value};
+   try{sessionStorage.setItem(trialKey,JSON.stringify(updated))}catch{/* In memory if tab storage is blocked. */}
+   set(updated);
+   return;
+  }
+  if(!url)throw Error("请先打开报告。");
   const answer=value?await request(url,"POST",{code,...value}):await request(url+"&code="+code,"DELETE");
   set(old=>({...old,[code]:value?answer:undefined}));
  }
- return {ready:url&&answers?{answers,save}:undefined,error,retry:()=>reload(n=>n+1)};
+ return {ready:(url||trial)&&answers?{answers,save,trial}:undefined,error,retry:()=>reload(n=>n+1)};
 }
 
-type Props={code:string,label:string,stamp:number,store:NonNullable<ReturnType<typeof useFeedback>["ready"]>};
-export function RiskFeedback({code,label,stamp,store}:Props){
- const record=store.answers[code],saved=record?.stamp===stamp?record:undefined;
+type Props={trialCase?:string,code:string,label:string,stamp:number,store:NonNullable<ReturnType<typeof useFeedback>["ready"]>};
+export function RiskFeedback({code,label,stamp,store,trialCase}:Props){
+ const answerKey=store.trial&&trialCase?code+"/"+trialCase:code;
+ const record=store.answers[answerKey],saved=record?.stamp===stamp?record:undefined;
  const [choice,open]=useState<Verdict>();
  return <div className="riskFeedback">
  {saved?<><span role="status"><Check/>已反馈 · {saved.verdict==="correct"?"判断正确":"误报"}</span>
@@ -37,13 +53,13 @@ export function RiskFeedback({code,label,stamp,store}:Props){
   <span>这条风险判断准确吗？</span>
   <button onClick={()=>open("correct")}><ThumbsUp/>正确</button>
   <button onClick={()=>open("false_positive")}><ThumbsDown/>误报</button></>}
- {choice&&<Editor code={code} label={label} initial={choice} saved={saved} close={()=>open(undefined)}
-  save={async value=>{await store.save(code,value&&{...value,stamp});open(undefined)}}/>}
+ {choice&&<Editor trial={store.trial} code={code} label={label} initial={choice} saved={saved} close={()=>open(undefined)}
+  save={async value=>{await store.save(answerKey,value&&{...value,stamp});open(undefined)}}/>}
  </div>
 }
 
-function Editor({code,label,initial,saved,close,save}:{
- code:string,label:string,initial:Verdict,saved?:Feedback,close:()=>void,save:(v?:Omit<Feedback,"stamp">)=>Promise<void>
+function Editor({trial,code,label,initial,saved,close,save}:{
+ trial:boolean,code:string,label:string,initial:Verdict,saved?:Feedback,close:()=>void,save:(v?:Omit<Feedback,"stamp">)=>Promise<void>
 }){
  const dialog=useRef<HTMLDialogElement>(null);
  const [verdict,choose]=useState(initial),[reason,write]=useState(saved?.reason||"");
@@ -74,7 +90,7 @@ function Editor({code,label,initial,saved,close,save}:{
   <label htmlFor="feedbackReason">{correct?"哪些证据支持这条判断？":"为什么是误报？"}<small>{reason.length} / {feedbackLimit}</small></label>
   <textarea id="feedbackReason" value={reason} onChange={e=>{write(e.target.value);fail("")}} required disabled={busy}
    rows={4} maxLength={feedbackLimit} placeholder={correct?"请说明核对的位置、数据或复算结果。":"请说明遗漏的上下文、计算口径或其他依据。"}/>
-  <div className="feedbackHint">全站后续检测会参考该检查项的反馈统计{topic?"和「"+topic+"」标签":""}。说明原文仅自己可见，反馈不会改变本次分级或投稿条件。</div>
+  <div className="feedbackHint">{trial?<>试用反馈只在当前标签页暂存，不计入全站统计。{topic&&"原因标签为「"+topic+"」。"}</>:<>全站后续检测会参考该检查项的反馈统计{topic?"和「"+topic+"」标签":""}。说明原文仅自己可见，反馈不会改变本次分级或投稿条件。</>}</div>
   {error&&<div role="alert">{error}</div>}
   <div className="feedbackActions">
    {saved&&<button type="button" disabled={busy} onClick={()=>void submit(true)}>撤回反馈</button>}

@@ -41,6 +41,7 @@ function Auth({user,page}:{user?:User,page:string}){
  {msg&&<div className="alert" role="alert">{msg}</div>}
  <button disabled={busy} className="primary start">{busy?"正在提交…":change?"保存新密码":register?"创建账户":"登录"}</button>
  {!change&&<p>{register?"已有账户？":"第一次使用？"} <a className="link" href={register?"#login":"#register"}>{register?"返回登录":"注册账户"}</a></p>}
+ {!change&&<a className="link" href="#report/sample">免登录试用风险分级与反馈</a>}
  </form></main></>
 }
 function Admin({user}:{user:User}){

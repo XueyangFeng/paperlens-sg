@@ -251,7 +251,7 @@ export default function Workspace({name,auth,enabled,local=false,admin=false}:{n
   <div className="labModes"><button aria-pressed={!joint} onClick={()=>go(5)}><CodeXml/>源码扫描</button><button aria-pressed={joint} onClick={()=>{if(paste)setTitle(file?.name.replace(/\.[^.]+$/,"")||"");setPaste(false);go(5,"joint")}}><Layers/>与论文对照送审</button></div>
   {!joint&&<SourceScan name={name} auth={auth}/>}
  </>}
- {page===0&&<div className="intro"><div><h1>论文检测</h1><p>{local?"投稿前，请签署科研诚信承诺书，并确保检测报告中高、中、低风险均为零。":"核对论文中的数据、图表、文字和引用。"}</p></div><button className="outline" onClick={()=>{setView({report:sample,state:"done"});go(3)}}><BookOpen/>查看示例报告</button></div>}
+ {page===0&&<div className="intro"><div><h1>论文检测</h1><p>{local?"投稿前，请签署科研诚信承诺书，并确保检测报告中高、中、低风险均为零。":"核对论文中的数据、图表、文字和引用。"}</p></div><button className="outline" onClick={()=>{setView({report:sample,state:"done"});go(3)}}><BookOpen/>查看示例报告，试用反馈</button></div>}
  {uploadPage&&<>
  <div className="card upload entryUpload">
  {joint?<div className="labTitle"><h2><FileUp/>论文原稿</h2><small>每次送审均需上传当版原稿和代码</small></div>:<div className="switch">{[FileUp,TextAlignStart].map((Icon,i)=><button key={i} className={paste===!!i?"selected":""} onClick={()=>{if(paste!==!!i){setPaste(!!i);setTitle(i?"":file?.name.replace(/\.[^.]+$/,"")||"");setError("")}}}><Icon/>{i?"粘贴文本":"上传文件"}</button>)}</div>}

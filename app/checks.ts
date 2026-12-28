@@ -35,7 +35,7 @@ export const groups=source.trim().split("\n").map((line,i)=>{
  }))};
 });
 export const checks=groups.flatMap(g=>g.items);
-export type Finding={category?:string,corroboration?:string,reason?:string,alternative?:string,impact?:string,code:string,where:string,evidence:string,advice:string,priority:"优先复核"|"建议复核"|"信息提示"};
+export type Finding={pattern?:import("./high-risk").Pattern,coreLink?:string,category?:string,corroboration?:string,reason?:string,alternative?:string,impact?:string,code:string,where:string,evidence:string,advice:string,priority:"优先复核"|"建议复核"|"信息提示"};
 export type Comparison={summary:string,scope:string,rows:{label:string,status:string,prior:string,verified:string,action:string,codes:string}[],charts?:{label:string,src:string}[]};
 export type ApiCost={nanoUsd:number|null,input:number|null,cached:number|null,writes:number|null,output:number|null};
 export type Report={excluded?:Finding[],pledge?:import("./integrity").Pledge,delivery?:{configured:boolean,sentAt?:number},cost?:ApiCost,modelCheck?:{at:number,state:"queued"|"in_progress"},events?:{time:number,text:string}[],lab?:import("./code-checks").Lab,codeReview?:import("./code-checks").CrossCheck[],plain?:Record<string,string>,verified?:string[],comparison?:Comparison,processed?:string[],missing?:string[],version?:number,basis?:Record<string,string>,limited?:string[],streaming?:boolean,title:string,created:number,findings:Finding[],ran:string[],notes:string[],size:number,mode:string,reference:string,reviewed?:string[],unknown?:string[],na?:string[]};

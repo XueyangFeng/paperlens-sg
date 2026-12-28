@@ -1,3 +1,5 @@
+import {grade,highKinds,rank} from "./high-risk";
+export {rank,substantive} from "./high-risk";
 import {explain} from './plain';
 import {groups,type Report,type Finding} from "./checks";
 export const methods:Record<string,string>={
@@ -17,7 +19,7 @@ export const methods:Record<string,string>={
  J01:"正文方括号单个编号应能在编号文献表中找到。",J02:"同一文献表内方括号编号应唯一。",J03:"文献表中同一 DOI 出现多次，按小写且剔除尾部句点比较。",J04:"显式 DOI 前缀后应有 10.、4 至 9 位注册号、斜线和后缀。只检查格式。",J08:"匹配未编译的引用命令、问号引用或断开的交叉引用。",
  L01:"检索助手第一人称自述，需区分实验引文与作者正文。",L02:"检索 TODO、待补数据等未定稿标记。",L03:"检索要求忽略指令或提高评分的文字，需排除研究样例。",L04:"检索方向控制字符或连续至少三个零宽字符。",L05:"检索常见抽样函数及模拟占位标记，随机抽样本身并无异常。",L13:"同一连续字母串混用西里尔和拉丁字符，核对是否为专名、公式或 OCR 误识。"
 };
-for(const c of ["E01","E02","E03"])methods[c]="与122 个预设种子的均匀及正态序列比对，偏移 0–24，至少 12 点，|r| > 0.99999。模拟、示意图或公开种子均可造成吻合。";
+for(const c of ["E01","E02","E03"])methods[c]="与122 个预设种子的均匀及正态序列比对，偏移 0–24，前 12–48 点 |r| > 0.99999 后固定变换，用后续点复核，合计最多 100 点。模拟、示意图或公开种子均可造成吻合。";
 export const eth=[
  ["跨稿重复结果与原创性声明","B02 B14 K05","需提供另一稿，核对是否至少一方声称是新结果。"],
  ["同表、已发表行或逐列最优值加固定偏移","B03 B06 B16","已发表表格须作为对照提供，确认列序与指标方向。"],
@@ -68,13 +70,6 @@ export function mergeRepeats(input:Finding[]){
  return out;
 }
 export const levels=["高风险","中风险","低风险"];
-export function substantive(f:Finding){
- if(!["疑似数据编造","疑似数据篡改","疑似不当挪用"].includes(f.category||""))return false;
- if(!f.corroboration||f.corroboration.trim().length<12||!f.reason||!f.impact||!f.alternative)return false;
- if(/无独立|未能排除|无法排除|不能排除|无法确认|未确认|缺乏佐证|尚无|仅凭|未核实|需原始|无法核实/.test(f.corroboration))return false;
- return !["L01","L02","L04","D17","G01","G03","G15","A11","Q01","Q03","Q05","Q06","D07"].includes(f.code);
-}
-export const rank=(f:Finding)=>["优先复核","建议复核","信息提示"].indexOf(f.priority);
 export function audit(r:Report,pending=false){
  const findings=(r.version?r.findings:mergeRepeats(r.findings)).slice().sort((a,b)=>rank(a)-rank(b));
  return groups.flatMap(g=>g.items.map(c=>{
@@ -87,19 +82,16 @@ export function audit(r:Report,pending=false){
   const cleared=(independent.some(row=>row.status==="未发现问题")||resolvedMatch)&&!issueList.some(f=>f.category)&&!waiting;
   const excluded=r.excluded?.filter(f=>f.code===k)||[];
   const potential=issueList.filter(f=>f.category!=="材料不足"&&!cleared);
-  const hits=potential.map(f=>{
-   if(substantive(f))return f;
-   // A missing explanation alone is not an anomaly. Keep reproducibility doubts
-   // below high unless a separate substantive finding warrants escalation.
-   const capped=f.category==="可复现性"||f.category?.startsWith("疑似")||!f.category;
-   return capped&&rank(f)===0?{...f,priority:"建议复核" as const}:f;
-  }).sort((a,b)=>rank(a)-rank(b));
+  // Count each checklist item once. If both kinds appear, retain both in the evidence.
+  const hits=potential.map(grade).sort((a,b)=>rank(a)-rank(b)||
+   Number(b.highKind===highKinds[0])-Number(a.highKind===highKinds[0]));
+  const highKind=hits[0]?.highKind;
   const other=issueList.filter(f=>f.category==="材料不足");
   const verified=r.verified?.includes(k);
   const status=hits.length?levels[rank(hits[0])]:waiting?"审阅中":r.missing?.includes(k)?"需重检":cleared||verified?"未发现问题":other.length?"证据不足":r.na?.includes(k)?"不适用":external||r.unknown?.includes(k)||limited?"证据不足":checked&&basis?"未发现问题":checked?"待重检":ai&&pending?"审阅中":ai?"待重检":"材料不足";
   const base=(basis?(waiting?basis+" 正在补充全文复核。":basis):"")||(external?"需另行取得授权材料并核验，仅凭现有材料无法判断。":checked?"旧版未保存该项的完整判断依据，建议用新版重检。":ai?(pending?"等待模型返回本项依据。":"未取得本项有效审查记录。"):!r.reference&&["B02","B07","I02","I03","E05"].includes(k)?"需要上传对照材料。":"未提取到符合检查条件的对象，无法排除此项风险。");
   const note=[...independent.map(row=>"专项复算（"+row.status+"）　"+row.verified+" "+row.action),...(independent.length&&cleared&&/^E/.test(k)?["原自动审阅仅解析矢量图。本项结论来自补充的位图读点复算，限所列曲线与预设范围。"]: [base])].join("\n");
-  return {...c,type:r.processed?(external?"文内预审 · 外部核验":ran?"程序核算 + 全文审阅":"全文审阅"):c.type,group:g.title,section:g.section,hits,other,cleared:cleared?issueList:excluded,status,brief:r.plain?.[k],note:explain(k,note,methods[k]||"",status),method:"",resolved:r.processed?!!processed:!external&&(!!hits.length||!!checked||!!r.na?.includes(k)||!!r.unknown?.includes(k)||!ai)};
+  return {...c,type:r.processed?(external?"文内预审 · 外部核验":ran?"程序核算 + 全文审阅":"全文审阅"):c.type,group:g.title,section:g.section,hits,highKind,other,cleared:cleared?issueList:excluded,status,brief:r.plain?.[k],note:explain(k,note,methods[k]||"",status),method:"",resolved:r.processed?!!processed:!external&&(!!hits.length||!!checked||!!r.na?.includes(k)||!!r.unknown?.includes(k)||!ai)};
  }));
 }
 

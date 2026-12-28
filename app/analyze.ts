@@ -17,6 +17,33 @@ function correlation(a:number[],b:number[],n:number,start=0){
  const den=(xx-x*x/n)*(yy-y*y/n);
  return den>1e-17?(xy-x*y/n)/Math.sqrt(den):0;
 }
+// Keep seed selection, offset and scale fixed after the original prefix search.
+// A strong correlation on that prefix says nothing about the unseen points.
+function checkTail(a:number[],b:number[],n:number,start:number){
+ const end=Math.min(100,a.length,b.length-start);
+ if(end<=n)return "没有后续点可供独立复核。";
+ let mx=0,my=0,min=Infinity,max=-Infinity;
+ for(let i=0;i<n;i++){
+  mx+=b[start+i];my+=a[i];min=Math.min(min,a[i]);max=Math.max(max,a[i]);
+ }
+ mx/=n;my/=n;
+ let xx=0,xy=0;
+ for(let i=0;i<n;i++){
+  const dx=b[start+i]-mx;
+  xx+=dx*dx;xy+=dx*(a[i]-my);
+ }
+ if(!xx||max<=min)return "缺少可拟合的变化范围。";
+ const scale=xy/xx,offset=my-mx*scale,tolerance=(max-min)*1e-5;
+ let prefix=0,held=0,worst=0;
+ for(let i=0;i<end;i++){
+  const err=Math.abs(a[i]-(offset+scale*b[start+i]));
+  if(!Number.isFinite(err))return "数值超出计算范围，无法核实后续点。";
+  if(err<=tolerance){if(i<n)prefix++;else held++}
+  if(i>=n)worst=Math.max(worst,err);
+ }
+ return "固定比例和偏移后，前段 "+prefix+"/"+n+" 点、留出段 "+held+"/"+(end-n)+" 点吻合。容差为前段极差的十万分之一，留出段最大误差 "+worst.toPrecision(3)+"。"+
+  (end<a.length?"只核对前 "+end+" 点。":"")+(held<end-n||prefix<n?"未能逐点重建。":"仍须核对曲线用途及原始记录。");
+}
 const words=(s:string)=>s.toLowerCase().match(/[\u3400-\u9fff]|[a-z0-9]+/g)||[];
 function weight(s:string){
  const w=words(s),map=new Map<string,number>();
@@ -285,7 +312,11 @@ export function analyze(main:Input,ref?:Input):Report{
   for(const seq of vectors){
    for(let k=0;k<=24;k++){
     const n=Math.min(c.v.length,48-k),r=correlation(c.v,seq.v,n,k);
-    if(Math.abs(r)>.99999){flag(seq.code,c.loc,seq.name+"，从第 "+(k+1)+" 个随机数起，"+n+" 点 |r|="+Math.abs(r).toFixed(7),"核实示意图、模拟实验和随机初始化声明，对照原始日志与留出点。","优先复核");break}
+    if(Math.abs(r)>.99999){
+     flag(seq.code,c.loc,seq.name+"，从第 "+(k+1)+" 个随机数起，前 "+n+" 点 |r|="+Math.abs(r).toFixed(7)+"。"+checkTail(c.v,seq.v,n,k),
+      "对照图注、绘图脚本和原始日志，核实是否为示意图、模拟实验、占位文件或列错位。仅凭数值对应无法判断作者动机。","优先复核");
+     break;
+    }
    }
   }
   if(c.aux)continue; for(const a of curves){
@@ -296,7 +327,7 @@ export function analyze(main:Input,ref?:Input):Report{
   }
   curves.push({...c,ref:false});
  }
- if(main.curves.length||csv.length)report.notes.push("随机指纹取 122 个种子，均匀与正态抽样，起点偏移 0–24，比较前 12–48 个点。未覆盖去趋势、复杂平滑及所有可能的脚本。");
+ if(main.curves.length||csv.length)report.notes.push("随机指纹取 122 个种子，均匀与正态抽样，起点偏移 0–24。用前 12–48 点找候选，再固定比例和偏移核验后续点，合计最多 100 点。未覆盖去趋势、复杂平滑及所有可能的脚本。");
  for(const [code,count] of Object.entries(counts))if(count>60){report.limited!.push(code);report.notes.push(code+" 命中 "+count+" 处，仅保留前 60 处证据。")}
  report.findings=mergeRepeats(report.findings);
  if(rows.length>reduced.length)report.limited!.push("B01","B02","B03","B04","B05","B06","B07","B13");

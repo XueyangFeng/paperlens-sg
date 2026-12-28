@@ -213,3 +213,67 @@ assert.equal(afterRows[0].cleared[0].reason,decision.reason);
 assert.equal(postingIssue(candidate,afterRows,'done',completeRefs),'');
 assert(reportData(candidate,afterRows,false,'').blocks.some(b=>b.text.includes(decision.reason)));
 console.log("Wrapped DOI, aggregation, per-candidate exclusions, PDF evidence and submission gate controls passed.");
+
+// These are classifications of evidence, not author intent. Exercise UI and PDF inputs together.
+{
+ const {makeSample,scenarios}=await load('app/sample.ts');
+ const {highKinds,grade}=await load('app/high-risk.ts');
+ const {schema:rubric}=await load('app/review.ts');
+ const fields=rubric.properties.items.items.properties.issues.items;
+ assert(fields.required.includes('pattern')&&fields.required.includes('coreLink'));
+ for(const word of ['核心结论','占位图充当实测','模拟数据充当实测','关键列错用','留出点','动机'])assert(reviewSkill.includes(word));
+ const [systematic,seriousError]=highKinds;
+ const expected=[[systematic,2],[seriousError,2],[seriousError,2],[undefined,1],[undefined,1]];
+ for(const [i,which] of scenarios.entries()){
+  const data=makeSample(which),list=reviewRows(data,false);
+  const curve=list.find(x=>x.code==='E01'),avg=list.find(x=>x.code==='A01');
+  assert.equal(curve.status,i===4?'没问题':i===3?'中风险':'高风险',which);
+  assert.equal(curve.highKind,expected[i][0],which);
+  assert.equal(avg.highKind,seriousError);
+  assert.equal(list.filter(x=>x.highKind).length,expected[i][1]);
+  const pdf=reportData(data,list,false,'');
+  assert.equal(pdf.counts[0].n,expected[i][1]);
+  assert(pdf.blocks.some(x=>x.text.includes('高风险 · '+seriousError+'   A01')));
+  if(curve.highKind)assert(pdf.blocks.some(x=>x.text.includes('高风险 · '+curve.highKind+'   E01')));
+  if(i===0)assert(pdf.blocks.some(x=>x.text.includes('疑似人为构造或操纵 1 项')&&x.text.includes('严重数据或方法错误 1 项')));
+ }
+ const proof=makeSample(scenarios[0]).findings[0];
+ const processed=emptyReview();
+ applyItems(processed,[{code:'E01',basis:'图 3 对照原始日志和脚本',status:'异常',issues:[proof]}],false);
+ assert.equal(audit(processed).find(x=>x.code==='E01').highKind,systematic);
+ for(const weak of [{coreLink:''},{coreLink:'图 3 纯示意，不影响核心结论。'},{corroboration:''},{alternative:''},{pattern:'其他'},{impact:''}]){
+  assert.equal(grade({...proof,...weak}).priority,'建议复核');
+ }
+ for(const pattern of ['占位图充当实测','模拟数据充当实测','关键列错用']){
+  const mixed={...proof,pattern,priority:'信息提示',category:'报告或制图错误',alternative:'文件版本记录可解释为整理失误。'};
+  assert.equal(grade(mixed).highKind,seriousError);
+  assert.equal(grade({...mixed,corroboration:mixed.corroboration+"无法判断作者是否故意。"}).highKind,seriousError);
+  for(const weak of [{coreLink:''},{corroboration:'尚无独立佐证，缺乏原始日志。'},{category:'材料不足'}])
+   assert.equal(grade({...mixed,...weak,priority:'优先复核'}).highKind,undefined);
+ }
+ const mixed=audit({...emptyReview(),findings:[{...proof,pattern:'其他',category:'报告或制图错误'},proof]});
+ assert.equal(mixed.filter(x=>x.status==='高风险').length,1);
+ assert.equal(mixed.find(x=>x.code==='E01').highKind,systematic);
+ assert.equal(grade({...proof,pattern:'其他',category:'报告或制图错误'}).highKind,seriousError);
+ const template=JSON.parse(readFileSync('app/vectors.json','utf8'));
+ const seed=template.find(x=>x.name==='NumPy RandomState uniform seed=42');
+ const measured=seed.v.slice(0,100).map(x=>2.5-0.7*x);
+ const checkSeries=values=>analyze({...input('图 3'),curves:[{loc:'图 3',v:values}]});
+ const series=checkSeries(measured),getMatch=r=>r.findings.find(f=>f.code==='E01'&&f.evidence.includes('seed=42，'));
+ assert.match(getMatch(series).evidence,/48\/48 点、留出段 52\/52 点吻合/);
+ assert.equal(audit(series).find(x=>x.code==='E01').status,'中风险');
+ assert.match(getMatch(checkSeries([...measured.slice(0,99),20])).evidence,/51\/52 点吻合.*未能逐点重建/);
+ assert.match(getMatch(checkSeries(measured.slice(0,30))).evidence,/没有后续点/);
+ assert.match(getMatch(checkSeries(seed.v.slice(24))).evidence,/24\/24 点、留出段 76\/76 点/);
+ assert(!getMatch(checkSeries(template.find(x=>x.name==='NumPy RandomState uniform seed=1024').v.slice(0,100))));
+ const exampleCurve={...emptyReview(),findings:[getMatch(series)],ran:['E01'],reviewed:['E01'],processed:['E01']};
+ const reconsider=reason=>{
+  const test=structuredClone(exampleCurve);
+  reconcile(test,[{id:0,check:'E01',reason}]);
+  return test.findings.length;
+ };
+ assert.equal(reconsider('图 3 使用 seed 42，也许误放了文件。'),1);
+ assert.equal(reconsider('图 3 的模拟数据可能仅用于演示。'),1);
+ assert.equal(reconsider('图 3 注明仅用于模拟，正文结论仅限该模拟环境。'),0);
+ console.log('High-risk kinds, core-result overrides, false-positive controls, 100-point holdout and PDF consistency passed.');
+}

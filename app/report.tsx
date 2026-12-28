@@ -1,10 +1,13 @@
+import {highKinds} from "./high-risk";
+import {makeSample,sample,scenarios,type Scenario} from "./sample";
+export {sample};
 import {RiskFeedback,useFeedback} from "./risk-feedback";
 import {citationRisk} from "./feedback";
 import {Log,Cancel} from "./activity";
 import {LabPanel} from "./lab";
 import {codeTotal} from "./code-checks";
 import {CitationPanel,useCitations} from "./citations";
-import {reportData,warning,labels,meaning,guide,evidence,verdict,plainStatus} from "./report-data";
+import {reportData,riskName,warning,labels,meaning,guide,evidence,verdict,plainStatus} from "./report-data";
 import {reviewRows,postingIssue} from "./integrity";
 import {SubmissionStatus} from "./submission";
 import {citationText,withCitations} from "./citation-report";
@@ -20,12 +23,6 @@ export function save(text:string,name:string,mime="text/plain"){
  const url=URL.createObjectURL(new Blob(["\ufeff",text],{type:mime+";charset=utf-8"}));
  const link=document.createElement("a");link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
 }
-export const sample:Report={title:"多模型分类实验与性能比较（模拟论文）",created:0,size:0,mode:"示例 · 虚构数据",reference:"示例基线表.csv",
- version:2,basis:{A01:"表 2 的三列准确率与等权均值比对。",B03:"表 3 对读四个同口径指标。",C01:"第 4 页 P = 0.03，位于 [0, 1]。",L02:"附录图注存在未替换文字。"},ran:["A01","B03","C01","L02"],findings:[
- {code:"A01",where:"第 4 页 · 表 2",evidence:"方法 A 的三组准确率为 80%、83%、86%，报告均值为 87%。等权均值应为 83%。",advice:"回查汇总脚本、各组样本数和表格列顺序。若使用了其他分组，请注明。",priority:"优先复核"},
- {category:"疑似数据篡改",reason:"声称独立重跑，四个不同任务均加 2 分，改变排序。",alternative:"示例已用同一评测脚本核对列序、精度与版本，仍无法解释差值。",corroboration:"模拟提交的原始日志逐列等于对照行，复算结果和原始日志一致。",impact:"示例中主表胜负因此反转，需独立核查。",code:"B03",where:"第 5 页 · 表 3",evidence:"方法 B 为 73.1、82.4、79.6、84.2，对照行为 71.1、80.4、77.6、82.2，四列均相差 2。",advice:"核对两个版本的评价协议，确认是否来自公开基线或指标换算。",priority:"建议复核"},
- {code:"L02",where:"附录 A · 图注",evidence:"“最后一组实验数据待补充”。",advice:"核实定稿是否已更新图表及图注。",priority:"信息提示"}
- ],notes:["示例用于展示报告结构，所有数字均为虚构，不计入个人记录。"]};
 export function Catalog({initial=""}:{initial?:string}){
  const [filter,setFilter]=useState(initial),[q,setQ]=useState(""),[method,setMethod]=useState("");
  const visible=groups.filter(g=>!filter||g.section===filter).map(g=>({...g,items:g.items.filter(c=>(!method||c.type===method)&&(g.title+c.code+c.label).toLowerCase().includes(q.toLowerCase()))})).filter(g=>g.items.length);
@@ -61,10 +58,11 @@ function Comparison({data}:{data:NonNullable<Report["comparison"]>}){
  {data.charts?.map(c=><figure key={c.label}><img src={c.src} alt={c.label}/><figcaption>{c.label}</figcaption></figure>)}</div>
 }
 function FindingCard({row,id,print,children}:{row:Row,id?:string,print?:boolean,children?:React.ReactNode}){
- return <article className="card proof">
- <div className="proofHead"><span className={"tag "+tone(row.status)}>{mark(row.status)} {row.status}</span><small>{row.group} · {row.code} · {statusName(row.type)}</small></div>
+ return <article className="card proof" data-check={row.code}>
+ <div className="proofHead"><span className={"tag "+tone(row.status)}>{mark(row.status)} {riskName(row)}</span><small>{row.group} · {row.code} · {statusName(row.type)}</small></div>
  <h3>{row.label}</h3>
  {row.brief&&<p className="basis">{row.brief}</p>}
+ {row.highKind&&row.hits[0].coreLink&&<p className="coreLink"><strong>对核心结论的影响</strong>{row.hits[0].coreLink}</p>}
  {!row.brief&&row.hits.length>0&&<p className="basis">{row.note||row.hits[0].reason||row.hits[0].evidence}</p>}
  {row.hits.length>0&&!print?<details className="reasonDetails"><summary>查看原文、判断依据和复核方法 <ChevronDown/></summary><ProofDetails row={row} id={id}/></details>:<ProofDetails row={row} id={id}/>}
  {children}
@@ -81,7 +79,7 @@ function ProofDetails({row,id}:{row:Row,id?:string}){
  {evidence(row,f).map(([key,val])=><div className={"fact"+(key==="原文与数据"?" quote":"")} key={key}><b>{key}</b><span>{val}</span></div>)}
  </section>)}</>
 }
-const filters=["全部","有风险",...labels,"审阅中"];
+const filters=["全部","有风险",...labels,...highKinds,"审阅中"];
 function Elapsed({start}:{start:number}){
  const [time,update]=useState(Date.now);
  useEffect(()=>{const timer=setInterval(()=>update(Date.now()),1000);return ()=>clearInterval(timer)},[]);
@@ -90,10 +88,13 @@ function Elapsed({start}:{start:number}){
 }
 export function Result({r:original,id,pending=false,retry,citations=false,cancel,feedback=false}:{feedback?:boolean,cancel?:()=>Promise<void>,citations?:boolean,r:Report,id?:string,pending?:boolean,retry?:()=>void}){
  const job=useCitations(citations?id:undefined);
- const votes=useFeedback(feedback?id:undefined);
- const r=withCitations(original,job.data);
+ const trial=feedback&&!id&&original===sample;
+ const votes=useFeedback(feedback?id:undefined,trial);
+ const [scenario,setScenario]=useState<Scenario>(scenarios[0]);
+ const r=withCitations(trial?makeSample(scenario):original,job.data);
  const rows=reviewRows(r,pending),flagged=rows.filter(x=>x.hits.length).sort((a,b)=>levels.indexOf(a.status)-levels.indexOf(b.status));
  const {root,picked,pick,q,setQ,filter,setFilter,risk,setRisk}=useReportView(id);
+ const trialRow=trial?rows.find(x=>x.code==="E01"):undefined;
  const selected=rows.find(x=>x.code===picked);
  const count=(status:string)=>rows.filter(x=>x.status===status).length;
  const unrelated=rows.filter(x=>x.reason.startsWith("本文不涉及")).length;
@@ -117,16 +118,48 @@ export function Result({r:original,id,pending=false,retry,citations=false,cancel
   catch(e){console.error("PDF export failed",e);setPdfError("PDF 生成失败，请检查网络后重试。")}
   finally{setExporting(false)}
  }
- const shown=rows.filter(x=>(x.code+x.group+x.label+x.section).toLowerCase().includes(q.trim().toLowerCase())&&(filter==="全部"||filter==="有风险"&&x.hits.length||x.status===filter));
+ const shown=rows.filter(x=>(x.code+x.group+x.label+x.section).toLowerCase().includes(q.trim().toLowerCase())&&(filter==="全部"||filter==="有风险"&&x.hits.length||x.status===filter||x.highKind===filter));
  const focus=focusItems(r,rows);
- const right=selected?[selected]:risk?rows.filter(x=>x.status===risk):flagged;
+ const right=selected?[selected]:risk?rows.filter(x=>x.status===risk||x.highKind===risk):flagged;
  const clickRisk=(s:string)=>{pick("");setQ("");setFilter(s===risk?"全部":s);setRisk(s===risk?"":s)};
+ function changeScenario(value:Scenario){
+  setScenario(value);pick("");setQ("");setFilter("全部");setRisk("");
+ }
+ function showTrial(code:string){
+  pick(code==="E01"&&!trialRow?.hits.length?code:"");setQ("");setFilter("全部");setRisk("");
+  requestAnimationFrame(()=>{
+   const card=root.current?.querySelector<HTMLElement>('[data-check="'+code+'"]');
+   if(code==="E01"&&card){
+    const details=card.querySelector<HTMLDetailsElement>(".reasonDetails");
+    if(details)details.open=true;
+    card.tabIndex=-1;
+    card.focus({preventScroll:true});
+    card.scrollIntoView({block:"start"});
+    return;
+   }
+   card?.scrollIntoView({block:"center"});
+   card?.querySelector<HTMLButtonElement>(".riskFeedback>button")?.focus({preventScroll:true});
+  });
+ }
  const cancelled=r.mode.includes("已取消");
  const issue=postingIssue(r,rows,pending?"pending":cancelled?"cancelled":r.mode.includes("未完成")?"failed":"done",job.data);
  const state=cancelled?"已取消":pending?"深度检测中":r.mode.includes("未完成")?"检测未完成":sampleMode?"示例报告":"检测报告";
  return <>
  <div className="intro reportTop"><div><h1>{r.title}</h1><p>{state} · {r.mode.replace(" · 深度检测中","").replace("规则筛查 + ","").replace("规则筛查","历史核算")} {r.created?" · "+date(r.created):""}</p>{id&&citations&&<p><PaperPrice nanoUsd={r.cost?.nanoUsd} pending={pending} usage={r.cost}/></p>}</div>
  <div className="actions">{cancel&&(pending||job.data?.state==="running")&&<Cancel action={async()=>{await cancel();job.reload()}}/>}{retry&&!pending&&<button className="outline" onClick={retry}>用原稿重检</button>}<button className="primary" disabled={exporting||!!(citations&&id&&(!job.data||job.busy))} onClick={download}>{exporting?<LoaderCircle className="spin"/>:<Download/>}{exporting?"正在生成 PDF…":pending||job.data?.state==="running"?"下载当前 PDF":"下载 PDF"}</button></div></div>
+ {trialRow&&<section className="card feedbackTrial screen">
+  <div><h2>试用高风险分级</h2><p>图 3 的 100 个点都能用随机种子 42 重建。切换下面的假设，看看证据和用途如何影响分级。</p></div>
+  <div className="trialCases" role="group" aria-label="图 3 的证据与用途">
+   {scenarios.map(v=><button key={v} aria-pressed={v===scenario} onClick={()=>changeScenario(v)}>{v}</button>)}
+  </div>
+  <div className="trialResult" role="status">
+   <span className={"tag "+tone(trialRow.status)}>图 3 · {riskName(trialRow)}</span><p>{trialRow.brief}</p>
+   <button className="link" onClick={()=>showTrial("E01")}>查看图 3 依据</button>
+  </div>
+  <div className="trialLinks"><small>可在卡片上试填「正确」或「误报」，仅当前标签页可见。</small>
+   <div className="actions"><button className="link" onClick={()=>showTrial("A01")}>查看均值错误</button><button className="link" onClick={()=>showTrial("B01")}>查看基线重复</button></div>
+  </div>
+ </section>}
  {id&&citations&&<SubmissionStatus id={id} report={r} issue={issue} admin={location.hash.startsWith("#admin/")}/>}
  {id&&citations&&<div className="card activity">
  <section><div className="between"><h2>检测进度</h2><strong aria-live="polite">{cancelled?"已取消":phase}</strong></div>
@@ -143,6 +176,14 @@ export function Result({r:original,id,pending=false,retry,citations=false,cancel
  <div className="card verdict"><strong>{cancelled?"本轮检测已取消，未完成项目不计为通过。":!r.version&&!r.comparison?"历史记录未按新标准分级，请重检后判断风险。":verdict(flagged.length,pending,r.mode.includes("未完成"))}</strong><p>{warning} {job.data?.state==="running"&&"参考文献仍在逐条查询，结果会自动更新。"}</p></div>
  <div className="card risks">
  {labels.map((s,i)=><button className={tone(s)+(risk===s?" chosenRisk":"")} key={s} aria-pressed={risk===s} onClick={()=>clickRisk(s)}><span>{i===3?<CheckCircle2/>:i===4?<CircleDashed/>:<AlertTriangle/>}{s}</span><strong>{count(s)}<small> 项</small></strong><small>{meaning[i]}</small></button>)}
+ {count("高风险")>0&&<div className="highBreakdown" aria-label="按高风险类型筛选">
+  <strong>高风险分类</strong>
+  {highKinds.map((k,i)=>{
+   const n=rows.filter(x=>x.highKind===k).length;
+   return <button key={k} className={i?"errorKind":"patternKind"} disabled={!n} aria-pressed={risk===k} onClick={()=>clickRisk(k)}>{k}<b>{n} 项</b></button>;
+  })}
+  <small>按证据与影响分级，不判断作者动机。</small>
+ </div>}
  <div className="riskFoot"><span>共 {rows.length} 项 · 每项按最高等级计一次{count("审阅中")>0&&" · 其中 "+count("审阅中")+" 项审阅中"}</span><span>不适用 {count("不适用")} 项中，{unrelated} 项本文不涉及，{count("不适用")-unrelated} 项现有材料无法判断</span></div>
  </div>
  {citations&&id&&<CitationPanel job={job}/>}
@@ -151,7 +192,7 @@ export function Result({r:original,id,pending=false,retry,citations=false,cancel
  <div className="trackTop"><div className="between"><h2>{id&&citations?"论文检测步骤":"检测进度"}</h2><strong aria-live="polite">{cancelled?"已取消":phase}</strong></div>
  <progress max={total||1} value={waiting?undefined:done} aria-label="深度检测进度"/>
  <p>{progress}　{pending?<Elapsed start={r.created}/>:done===total?"全文审阅已结束":"存在未完成项"}</p>
- <div className="stage"><CheckCircle2/>已解析原稿 · {r.size.toLocaleString()} 字符</div>
+ <div className="stage"><CheckCircle2/>{trial?"虚构案例 · 不消耗检测次数":"已解析原稿 · "+r.size.toLocaleString()+" 字符"}</div>
  <div className="stage"><CheckCircle2/>已核算 {r.ran.length} 项数值、图表与文本检查</div>
  {ai&&<div className="stage">{pending?<LoaderCircle className="spin"/>:r.reviewed&&done===total?<CheckCircle2/>:<CircleDashed/>}模型状态 · {pending&&!r.streaming?"等待逐项结果":(r.reviewed?.length||0)+(r.na?.length||0)+(r.unknown?.length||0)+" 项已返回"}</div>}
  <small>全文进度只统计实际返回的项目。程序检查和文献核验单独显示。</small>
@@ -160,7 +201,7 @@ export function Result({r:original,id,pending=false,retry,citations=false,cancel
  <label className="search"><Search/><input placeholder="查找编号、专题或检查项" value={q} onChange={e=>setQ(e.target.value)}/></label></div>
  <div className="trackList">{shown.map((x,i)=><div key={x.code}>
  {shown[i-1]?.group!==x.group&&<h4>{x.group}</h4>}
- <button aria-pressed={picked===x.code} onClick={()=>{pick(x.code);setRisk("");document.getElementById("proofs")?.scrollIntoView({block:"start"})}}><small>{x.code}</small><span>{x.label}</span><b className={tone(x.status)}>{mark(x.status)} {x.status}</b></button></div>)}
+ <button title={riskName(x)} aria-pressed={picked===x.code} onClick={()=>{pick(x.code);setRisk("");document.getElementById("proofs")?.scrollIntoView({block:"start"})}}><small>{x.code}</small><span>{x.label}</span><b className={tone(x.status)}>{mark(x.status)} {x.status}</b></button></div>)}
  {!shown.length&&<p>没有匹配的检查项</p>}</div>
  </aside>
  <div id="proofs">
@@ -178,9 +219,9 @@ export function Result({r:original,id,pending=false,retry,citations=false,cancel
  <Mapping rows={rows}/></div>
  {!right.length&&risk&&<div className="card empty">此等级暂无记录。</div>}
  {votes.error&&flagged.length>0&&<p role="alert">暂时无法读取反馈。<button className="link" onClick={votes.retry}>重新加载</button></p>}
- {right.map(x=><FindingCard id={id} key={x.code} row={x}>
+ {right.map(x=><FindingCard id={id} key={trial&&x.code==="E01"?scenario:x.code} row={x}>
   {votes.ready&&x.hits.length>0&&(!citationRisk(x.code)||job.data&&job.data.state!=="running")&&
-   <RiskFeedback key={citationRisk(x.code)?job.data?.stamp:0} store={votes.ready} code={x.code} label={x.label} stamp={citationRisk(x.code)?job.data?.stamp||0:0}/>}
+   <RiskFeedback key={trial&&x.code==="E01"?scenario:citationRisk(x.code)?job.data?.stamp:0} trialCase={trial&&x.code==="E01"?scenario:undefined} store={votes.ready} code={x.code} label={x.label} stamp={citationRisk(x.code)?job.data?.stamp||0:0}/>}
  </FindingCard>)}
  {r.comparison&&!risk&&(!selected||r.comparison.rows.some(x=>x.codes.split(" ").includes(selected.code)))&&<details className="card extra"><summary>客户端结果对照与原稿复算 · {r.comparison.rows.length} 项 <ChevronDown/></summary><Comparison data={r.comparison}/></details>}
  {!selected&&!risk&&<details className="card extra"><summary>不适用 · {count("不适用")} 项，查看每项原因 <ChevronDown/></summary>{rows.filter(x=>x.status==="不适用").map(x=><p key={x.code}><b>{x.code}　{x.label}</b><br/>{x.note}</p>)}</details>}
