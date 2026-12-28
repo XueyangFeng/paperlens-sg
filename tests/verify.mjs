@@ -135,6 +135,53 @@ assert.deepEqual(receipts,[finished,finished]);
 const resumed=emptyReview();preview("job",resumed);
 assert.equal(resumed.processed.length,3);assert.equal(resumed.modelCheck.state,"in_progress");assert.equal(replays,1);
 forget("job");console.log("Queue, heartbeat, response stream recovery and deduplication passed.");
+// Foreground-only proxies cannot retrieve or cancel a response by upstream id.
+{
+ const endpoint="http://127.0.0.1:5011/v1/responses";
+ fake.env.MAI_RESPONSES_URL=endpoint;
+ fake.env.OPENAI_API_KEY="local";
+ let control,aborted=false,starts=0;
+ const encode=e=>new TextEncoder().encode(pushStream(e));
+ globalThis.fetch=async(url,{method,body,headers})=>{
+  starts++;
+  assert.equal(url,endpoint);assert.equal(method,"POST");assert.equal(headers.Authorization,"Bearer local");
+  const request=JSON.parse(body);
+  assert.equal(request.stream,true);assert.equal(request.store,false);assert.equal(request.background,undefined);
+  return new Response(new ReadableStream({
+   start(c){control=c;c.enqueue(encode({type:"response.created",response:{id:"same-upstream-id"}}))},
+   cancel(){aborted=true}
+  }),{headers:{"Content-Type":"text/event-stream"}});
+ };
+ const begin=async()=>{
+  const r=await (await submit(true)).json();
+  assert.equal(r.state,"pending");
+  return "?id="+r.id;
+ };
+ const poll=async path=>(await POST(req(path,"POST"))).json();
+ const first=await begin();
+ control.enqueue(encode({type:"response.output_text.delta",delta:JSON.stringify({items:demo.slice(0,2)})}));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal((await poll(first)).report.processed.length,2);
+ control.enqueue(encode({type:"response.completed",response:{status:"completed",output:[{content:[{type:"output_text",text:payload}]}]}}));
+ control.close();
+ await new Promise(resolve=>setImmediate(resolve));
+ const done=await poll(first);
+ assert.equal(done.state,"done");assert.equal(done.report.processed.length,336);
+ assert.equal((await DELETE(req(first,"DELETE"))).status,200);
+ const second=await begin();
+ fake.user.stopping=true;
+ assert.equal((await poll(second)).state,"cancelled");assert(aborted);
+ delete fake.user.stopping;
+ const third=await begin();
+ control.close();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal((await poll(third)).state,"failed");
+ assert.equal(starts,3);
+ delete fake.env.MAI_RESPONSES_URL;
+ fake.env.OPENAI_API_KEY="test-only";
+ globalThis.fetch=fetchOriginal;
+ console.log("MAI foreground stream, progress, completion, cancellation and interrupted stream passed.");
+}
 const charts=[{src:"data:image/jpeg;base64,AQID",label:"demo"}];
 const loc=task.id+"/complete";
 await fake.env.BUCKET.put(loc,JSON.stringify({...res.report,comparison:{charts}}));

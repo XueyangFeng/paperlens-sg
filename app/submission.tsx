@@ -3,7 +3,7 @@ import {FileSignature,CheckCircle2,Send,Download,LoaderCircle} from "lucide-reac
 import {teacher,pledgeTerms} from "./integrity";
 import type {Report} from "./checks";
 
-export function Signature({title,student,local,submit}:{title:string,student?:string,local:boolean,submit:(signer:string)=>void}){
+export function Signature({title,student,local,submit,mai}:{title:string,mai?:boolean,student?:string,local:boolean,submit:(signer:string)=>void}){
  const [signer,set]=useState(""),[accepted,check]=useState(false);
  const matches=!student||signer.trim()===student.trim();
  const valid=/^[\p{L}\p{M}·. '’-]+$/u.test(signer)&&/\p{L}/u.test(signer);
@@ -11,7 +11,7 @@ export function Signature({title,student,local,submit}:{title:string,student?:st
   <p className="pledgeTitle">《{title}》</p>
   <ol>{pledgeTerms.map(t=><li key={t}>{t}</li>)}</ol>
   <details><summary>检测授权与材料使用说明</summary>
-   <p>本次 AI 检测会消耗 API 额度。OpenAI 将处理主论文、核算记录和对照材料，PDF 会发送原文件。{student&&"代码包将归档，源码片段也会发送给 OpenAI。"}{local&&"原稿和报告保存在新加坡，本人和管理员可查阅。提取的题名、DOI 或 arXiv 编号将提交给学术数据库核验。发送给老师前还需本人确认。"}</p>
+   <p>本次 AI 检测会消耗 API 额度。{mai?"本机 MAI LLM Proxy 将调用远程模型处理":"OpenAI 将处理"}主论文、核算记录和对照材料，PDF 会发送原文件。{student&&"代码包将归档，源码片段也会一并发送。"}{local&&<>原稿和报告保存在{mai?"本机":"新加坡"}，本人和管理员可查阅。提取的题名、DOI 或 arXiv 编号将提交给学术数据库核验。发送给老师前还需本人确认。</>}</p>
   </details>
   <label>学生签名<input autoComplete="off" value={signer} onChange={e=>set(e.target.value)} placeholder={student?"输入项目学生姓名「"+student+"」":"请输入本人真实姓名"} required maxLength={60}/></label>
   {signer&&(!valid||!matches)&&<small role="alert">{!valid?"请填写有效姓名。":"请与项目学生姓名保持一致。"}</small>}

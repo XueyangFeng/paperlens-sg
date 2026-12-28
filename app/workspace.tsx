@@ -22,7 +22,7 @@ const icons=[ChartNoAxesCombined,Images,Quote,FlaskConical,SquareFunction,Scale]
 const tabs=[[0,"论文检测",ScanLine],[5,"代码检测",CodeXml],[1,"检测历史",FolderClosed],[2,"检测说明",ClipboardList]] as const;
 const signatureTitle="学生科研诚信承诺书";
 const message=(e:unknown)=>e instanceof Error?e.message:"解析失败，请检查文件格式";
-export default function Workspace({name,auth,enabled,local=false,admin=false}:{name:string,auth:string,enabled:boolean,local?:boolean,admin?:boolean}){
+export default function Workspace({name,auth,enabled,local=false,admin=false,mai=false}:{name:string,auth:string,enabled:boolean,local?:boolean,admin?:boolean,mai?:boolean}){
  const [page,setPage]=useState(()=>local&&typeof location!=="undefined"&&/^#report\/(?:sample|[a-f0-9-]{36})$/.test(location.hash)?3:0),[section,setSection]=useState(""),[menu,setMenu]=useState(false),[dialog,setDialog]=useState(""),[drag,setDrag]=useState(false);
  const ai=true,[paste,setPaste]=useState(false),[text,setText]=useState(""),[file,setFile]=useState<File>(),[reference,setReference]=useState<File>(),[title,setTitle]=useState("");
  const [busy,setBusy]=useState(""),[error,setError]=useState(""),[rows,setRows]=useState<Row[]>([]),[view,setView]=useState<View>(),[query,setQuery]=useState("");
@@ -271,7 +271,7 @@ export default function Workspace({name,auth,enabled,local=false,admin=false}:{n
  {notice}
  {joint&&<SubmissionForm rows={rows} draft={draft} update={update}/>}
  <div className="entryAction">
-  <p className="modelLine"><Sparkles/>AI 深度检测 · GPT-6.3 Astra · 最高推理强度{!enabled&&"（待连接）"}</p>
+  <p className="modelLine"><Sparkles/>AI 深度检测 · GPT-6.3 Astra · 最高推理强度{mai&&" · MAI LLM Proxy"}{!enabled&&"（待连接）"}</p>
   {!paste&&!file&&!busy?<span className="primary start fileTarget"><ScanLine/>{joint?"提交送审并检测":"开始检测"}{picker("选择论文以开始检测")}</span>:
  <button className="primary start" disabled={!!busy} onClick={()=>start()}>{busy?<><LoaderCircle className="spin"/>{busy}</>:<><ScanLine/>{joint?"提交送审并检测":"开始检测"}</>}</button>}
   <div className="private"><LockKeyhole/>{local?"提交材料仅本人及管理员可见":"论文与报告仅本人可见"}</div>
@@ -293,11 +293,11 @@ export default function Workspace({name,auth,enabled,local=false,admin=false}:{n
  </main>
  <dialog className={dialog===signatureTitle?"pledgeDialog":undefined} ref={modal} onCancel={()=>setDialog("")} onClick={e=>{if(e.target===modal.current)setDialog("")}}>
  <div className="modal"><div className="between"><h2>{dialog.includes("-")?"删除论文":dialog}</h2><button aria-label="关闭" onClick={()=>setDialog("")}><X/></button></div>
- {dialog==="使用帮助"?<>{local&&<><h3>如何交给老师审核？</h3><p>在报告中点击“发送给老师”，将已签署的承诺书和通过检测的报告发送给老师。需要对照源码时，在“代码检测”中选择“与论文对照送审”。后续版本可在检测历史中提交。</p></>}<h3>怎样开始检测？</h3><p>{local?"使用邮箱登录或注册":"使用 ChatGPT 登录或注册"}，上传可选中文字的论文或粘贴正文。可添加一份对照材料，点击“开始检测”后签署承诺书。单份文档最多 35 万字符，PDF 最多 160 页。</p><h3>哪些内容会被保存？</h3><p>个人检测保留原稿和报告，直至你删除。投稿前送审会按项目归档原稿、代码和每次审核意见，不能自行删除。{local&&"数据存储在新加坡，管理员能查看账户信息、原稿和报告。一般账户每 24 小时可提交 3 次 AI 审阅。"}对照文件仅用于本次处理，报告可能包含对照片段。深度检测会将论文、程序核算线索和对照材料文字交给 OpenAI 处理。</p><h3>如何解读结果？</h3><p>检查清单含程序规则、AI 审阅和外部核验。报告记录实际执行范围。参考文献按题名和标识符联网核验，未接入全网查重库。误报、漏报均可能发生。</p></>:
+ {dialog==="使用帮助"?<>{local&&<><h3>如何交给老师审核？</h3><p>在报告中点击“发送给老师”，将已签署的承诺书和通过检测的报告发送给老师。需要对照源码时，在“代码检测”中选择“与论文对照送审”。后续版本可在检测历史中提交。</p></>}<h3>怎样开始检测？</h3><p>{local?"使用邮箱登录或注册":"使用 ChatGPT 登录或注册"}，上传可选中文字的论文或粘贴正文。可添加一份对照材料，点击“开始检测”后签署承诺书。单份文档最多 35 万字符，PDF 最多 160 页。</p><h3>哪些内容会被保存？</h3><p>个人检测保留原稿和报告，直至你删除。投稿前送审会按项目归档原稿、代码和每次审核意见，不能自行删除。{local&&<>数据存储在{mai?"本机":"新加坡"}，管理员能查看账户信息、原稿和报告。一般账户每 24 小时可提交 3 次 AI 审阅。</>}对照文件仅用于本次处理，报告可能包含对照片段。深度检测会将论文、程序核算线索和对照材料文字交给{mai?" MAI LLM Proxy 转发至远程模型":" OpenAI "}处理。</p><h3>如何解读结果？</h3><p>检查清单含程序规则、AI 审阅和外部核验。报告记录实际执行范围。参考文献按题名和标识符联网核验，未接入全网查重库。误报、漏报均可能发生。</p></>:
  dialog==="登录与注册"?<><p>{local?"请用邮箱登录或创建账户。":"使用 ChatGPT 账户继续。首次登录会自动创建个人论文空间。"}请在登录后重新选择文件或粘贴文本。</p><a className="primary" href={auth} target="_top">登录 / 注册</a></>:
  dialog==="对照材料"?<p>可添加一份已获授权的旧稿、相关论文、基线表或 CSV 数据。支持 PDF、DOCX、TXT、MD 和 CSV。CSV 中每列为一条曲线，至少 12 个连续数值。核对表格、相似文本、图像和曲线时只使用本次提交的材料。</p>:
  dialog==="连接 OpenAI"?<p>站点尚未配置 OpenAI API 密钥。请站点所有者连接 OpenAI Developers，并配置 OPENAI_API_KEY。当前可用规则筛查，不会自动调用其他模型。</p>:
- dialog===signatureTitle?<Signature title={paperTitle} student={joint?draft.student:undefined} local={local} submit={signer=>void start(signer)}/>:
+ dialog===signatureTitle?<Signature mai={mai} title={paperTitle} student={joint?draft.student:undefined} local={local} submit={signer=>void start(signer)}/>:
  <><p>将删除《{rows.find(r=>r.id===dialog)?.title}》的原稿和站内报告，此操作无法撤销。{local&&"已经产生的 API 费用会保留在统计中。"}</p><div className="actions"><button className="outline" onClick={()=>setDialog("")}>取消</button><button className="primary danger" onClick={remove}>确认删除</button></div></>}
  </div></dialog>
  </>

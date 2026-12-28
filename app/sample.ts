@@ -29,21 +29,47 @@ function example(which:Scenario):Finding|undefined{
   case "已披露的模拟":return undefined;
  }
 }
+// Saved result from a single synthetic A01 review. Viewing the example never calls the model.
+const meanExample:Finding={
+ "summary": "双分支网络平均测试准确率原报87%，按表2分项复算为83%。",
+ "figures": [
+  {
+   "label": "原报",
+   "value": "87%"
+  },
+  {
+   "label": "复算",
+   "value": "83%"
+  },
+  {
+   "label": "单分支基线",
+   "value": "85%"
+  }
+ ],
+ "category": "报告或制图错误",
+ "pattern": "其他",
+ "coreLink": "第1页摘要仅据表2称双分支网络优于基线，复算后结论逆转。",
+ "corroboration": "",
+ "where": "第1页；第4页表2",
+ "evidence": "（80%＋83%＋86%）÷3＝83%≠87%。",
+ "reason": "表注规定三项等权，均值不可能超过最高值86%。",
+ "alternative": "表注明确数值精确，可排除舍入误差，仍需排查分项误录。",
+ "impact": "与单分支基线相比，由高2个百分点变为低2个百分点。",
+ "advice": "核对表2双分支网络三项测试准确率的原始记录。\n若分项无误，将表2和摘要中的87%改为83%，摘要中“高2个百分点”改为“低2个百分点”。",
+ "priority": "优先复核",
+ "code": "A01"
+};
+
 export function makeSample(which:Scenario):Report{
  const e=example(which);
  const summary=e?.reason||"作者在图注明确写明随机模拟，结论也仅限于模拟环境。曲线可重建符合实验设计。";
  return {
   title:"多模型分类实验与性能比较（模拟论文）",created:0,size:0,mode:"虚构数据 · "+which,reference:"示例基线表.csv",
-  plain:{E01:summary,A01:"表 2 的三组测试准确率是 80%、83%、86%，等权均值为 83%。误取验证集的 87% 后，方法 A 从落后基线 2 个百分点变成领先 2 个百分点。",B01:"表 1 和表 4 有四列数值完全一致。表 4 的脚注写着「为方便比较，此处沿用表 1 的基线结果」。"},
-  version:2,basis:{E01:evidence+" "+summary,A01:"表 2 的三列准确率与等权均值比对。",B01:"检查两张表中的重复数值与脚注。",C01:"第 4 页 P = 0.03，位于 [0, 1]。",L02:"附录图注存在未替换文字。"},
+  plain:{E01:summary,B01:"表 1 和表 4 有四列数值完全一致。表 4 的脚注写着「为方便比较，此处沿用表 1 的基线结果」。"},
+  version:2,basis:{E01:evidence+" "+summary,A01:"第4页表2中，仅双分支网络的均值与三项等权平均不符。",B01:"检查两张表中的重复数值与脚注。",C01:"第 4 页 P = 0.03，位于 [0, 1]。",L02:"附录图注存在未替换文字。"},
   ran:["A01","B01","C01","E01","L02"],findings:[
    ...(e?[e]:[]),
-   {code:"A01",pattern:"关键列错用",category:"报告或制图错误",where:"第 4 页 · 表 2",
-    evidence:"(80% + 83% + 86%) ÷ 3 = 83%。表中填的是验证集均值 87%，基线为 85%。",
-    reason:"汇总公式引用了相邻的验证集列。",corroboration:"示例汇总表的公式指向验证集列，用三份测试记录复算得到 83%。",
-    alternative:"核对了样本数、等权口径和舍入精度，可能是复制公式时列偏移。",
-    coreLink:"摘要声称方法 A 优于基线，唯一依据是表 2。修正后 83% 低于基线的 85%。",impact:"一处错列就使主结果的排名反转。",
-    advice:"改用测试列，更新总分、排名和摘要。",priority:"优先复核"},
+   meanExample,
    {code:"B01",where:"第 3 页 · 表 1 与第 6 页 · 表 4",evidence:"表 1 的 Base 和表 4 的对照组均为 71、74、82、89。表 4 脚注说明直接沿用表 1 的基线。",advice:"核对脚注，区分同一基线与独立实验。",priority:"建议复核"},
    {code:"L02",where:"附录 A · 图注",evidence:"“最后一组实验数据待补充”。",advice:"核实定稿是否已更新图表及图注。",priority:"信息提示"}
   ],notes:["示例用于演示分级。数字、脚本、日志与文件记录均为虚构，不计入个人记录。"]

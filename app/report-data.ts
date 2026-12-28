@@ -1,4 +1,4 @@
-import {highGuide,highKinds} from "./high-risk";
+import {highGuide,highKinds,rank} from "./high-risk";
 import {audit,levels,focusItems,eth,sources} from "./audit";
 import {codeItems,codeTotal,scanNotes} from "./code-checks";
 import {citationText,type Citations} from "./citation-report";
@@ -10,14 +10,26 @@ export const labels=[...levels,"没问题","不适用"];
 export const meaning=["证据较明确，可能影响主要结论","有具体疑点，还需要核实","大概率不影响结论，可能是小差错","已核对，没发现异常","与本文无关，或现有材料无法判断"];
 export const guide=labels.map((s,i)=>s+" · "+meaning[i]).join("。")+"。每项只按最高等级计一次。"+highGuide;
 export const riskName=(x:Row)=>x.highKind?x.status+" · "+x.highKind:x.status;
-export const evidence=(row:Row,f:Row["hits"][number])=>[
- ["高风险类型",f.highKind||""],["核心结论与依据",f.coreLink||""],
- ["问题分类",f.category||"程序识别的异常"],["证据位置",f.where],["原文与数据",f.evidence],
- ["为什么这样判断", f.reason||row.method||"请结合上方核对结果与原文逐项复查。"],
- ["其他依据",f.corroboration||""],["可能的解释",f.alternative||""],
- ["影响与分级",f.impact||(row.status==="低风险"?"目前仅能确认匹配特征，独立实验或实质性影响尚未证实。":row.status==="高风险"?"触发明确的数值边界、复算或关键比较异常。须核查数据来源及结论对该结果的依赖程度。":"需要回查原文和实验记录，看这个差异会不会改变结论。")],
- ["复核步骤",f.advice]
-].filter(x=>x[1]);
+export const proofHeadings=["问题","证据","影响","复核"];
+export function describeFinding(row:Row,f:Row["hits"][number]){
+ const level=levels[rank(f)];
+ const summary=f.summary||row.brief||f.reason||row.label;
+ const figures=f.figures?.filter(x=>x.label&&x.value)||[];
+ const steps=f.advice.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+ const impact=f.impact||f.coreLink||(level==="低风险"?"暂未发现对结论的直接影响。":
+  level==="高风险"?"可能改变主要结论，需优先核对。":"是否影响结论仍需核实。");
+ // Keep supporting evidence available in the audit trail, including for older reports.
+ const seen=new Set([summary,f.evidence,impact]);
+ const details=[
+  ["判断依据",f.reason],["独立佐证",f.corroboration],["其他解释",f.alternative],["核心结论",f.coreLink]
+ ].flatMap(([label,raw])=>{
+  const text=raw?.trim();
+  if(!text||seen.has(text))return [];
+  seen.add(text);
+  return [{label,text}];
+ });
+ return {summary,figures,details,impact,steps,level};
+}
 export const verdict=(n:number,pending:boolean,incomplete:boolean)=>(pending?"目前":incomplete?"已核部分":"本次检查")+(n?"发现 "+n+" 项需要复核的问题。":"暂未发现需要列入风险的问题。");
 export const plainStatus=(s:string)=>s==="待核验"?"现有材料无法判断":s;
 export function reportData(r:Report,rows:Row[],pending:boolean,progress:string,c?:Citations):PDFReport{
@@ -54,11 +66,15 @@ export function reportData(r:Report,rows:Row[],pending:boolean,progress:string,c
   section("风险与判断依据");
   for(const x of flagged){
    title(riskName(x)+"   "+x.code+"   "+x.label,labels.indexOf(x.status));
-   paragraph(x.brief||x.note);
-   if(x.brief)note(x.note);
    for(const [i,f] of x.hits.entries()){
-    if(x.hits.length>1)title("证据 "+(i+1)+" / "+x.hits.length,4);
-    for(const pair of evidence(x,f))paragraph(pair.join("　"));
+    const d=describeFinding(x,f);
+    if(x.hits.length>1)title(["证据 "+(i+1)+" / "+x.hits.length,d.level,f.highKind].filter(Boolean).join(" · "),4);
+    paragraph(proofHeadings[0]+"　"+d.summary);
+    paragraph(proofHeadings[1]+"　"+f.where);
+    if(d.figures.length)note(d.figures.map(v=>v.label+" "+v.value).join("　"));
+    paragraph(f.evidence);
+    paragraph(proofHeadings[2]+"　"+d.impact);
+    paragraph(proofHeadings[3]+"　"+d.steps.map((step,n)=>(n+1)+". "+step).join("\n"));
    }
   }
  }
@@ -84,6 +100,11 @@ export function reportData(r:Report,rows:Row[],pending:boolean,progress:string,c
  for(const x of rows){
   blocks.push({kind:"rule",text:[x.code,riskName(x),x.group,x.label].join("   ")});
   note(x.note||x.method||x.status);
+  for(const [i,f] of x.hits.entries()){
+   const {details}=describeFinding(x,f);
+   note((x.hits.length>1?"证据 "+(i+1)+" · ":"")+(f.category||"程序识别的异常"));
+   for(const {label,text} of details)note(label+"　"+text);
+  }
   for(const f of x.cleared)note(["已排除的候选",f.where,f.evidence,f.reason].filter(Boolean).join("　"));
  }
  section("核验范围与方法");

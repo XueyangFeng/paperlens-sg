@@ -154,7 +154,7 @@ async function serve(req){
  const token=digest(req.headers.cookie?.match(local?/(?:^|; *)paperlens_local=([a-f0-9]{64})(?:;|$)/:/(?:^|; *)__Host-paperlens=([a-f0-9]{64})(?:;|$)/)?.[1]||"");
  const user=db.prepare("SELECT users.* FROM users JOIN sessions ON sessions.uid=users.id WHERE token=? AND expires>?").get(token,now());
  if(!allow(user?'api:'+user.id:'guest:'+ip,360,60000))return fail("请求过于频繁",429);
- if(path==='/api/session'&&method==='GET')return json({user:info(user),enabled:!!env.OPENAI_API_KEY});
+ if(path==='/api/session'&&method==='GET')return json({user:info(user),enabled:!!env.OPENAI_API_KEY,mai:!!env.MAI_RESPONSES_URL});
  if(path==='/api/logout'&&method==='POST'){
   db.prepare("DELETE FROM sessions WHERE token=?").run(token);
   return json({ok:true},200,{'Set-Cookie':cookie('',0)});

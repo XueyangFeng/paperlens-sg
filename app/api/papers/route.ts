@@ -1,6 +1,6 @@
 import {env} from "cloudflare:workers";
 import {getChatGPTUser} from "../../chatgpt-auth";
-import {startStream,preview,observed,forget,applyItems,applyCode,jointSchema,jointInstructions,instructions,schema,statuses} from "../../review";
+import {startStream,localResult,preview,observed,forget,applyItems,applyCode,jointSchema,jointInstructions,instructions,schema,statuses} from "../../review";
 import {model,type Report} from "../../checks";
 import {candidates,reconcile,reviewSkill} from "../../review-skill";
 import {analyze} from "../../analyze";
@@ -17,7 +17,18 @@ const result=z.object({reviewed:z.array(z.string()),unknown:z.array(z.string()),
 const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"};
 const json=(obj:unknown,status=200)=>Response.json(obj,{status,headers});
 const fail=(error:string,status=400)=>json({error},status);
-const api=(path="",method="GET",body?:unknown)=>fetch("https://api.openai.com/v1/responses"+path,{method,signal:method==="GET"&&!path.includes("stream=true")?AbortSignal.timeout(20000):undefined,headers:{"Content-Type":"application/json",Authorization:"Bearer "+env.OPENAI_API_KEY},body:body?JSON.stringify(body):undefined});
+async function api(path="",method="GET",body?:unknown){
+ if(path.startsWith("/mai_")||env.MAI_RESPONSES_URL&&path){
+  const job=path.split("/")[1];
+  if(method==="DELETE"){forget(job);return Response.json({deleted:true})}
+  return Response.json(localResult(job,path.endsWith("/cancel")));
+ }
+ const url=env.MAI_RESPONSES_URL||"https://api.openai.com/v1/responses";
+ return fetch(url+path,{method,redirect:"error",
+  signal:env.MAI_RESPONSES_URL?AbortSignal.timeout(7200000):method==="GET"&&!path.includes("stream=true")?AbortSignal.timeout(20000):undefined,
+  headers:{"Content-Type":"application/json",Authorization:"Bearer "+env.OPENAI_API_KEY},
+  body:body?JSON.stringify(body):undefined});
+}
 type Row={id:string,title:string,created:number,mode:string,state:string,count:number,job:string|null,extension:string};
 const find=(db:D1Database,user:string,id:string)=>db.prepare("SELECT id,title,created,mode,state,count,job,extension FROM papers WHERE id=? AND owner=?").bind(id,user).first<Row>();
 async function handle(req:Request){
@@ -65,9 +76,18 @@ async function handle(req:Request){
    if(lab)content.push({type:"input_text",text:JSON.stringify({源码片段:lab.excerpts,静态核对:lab.info.checks})});
    if(activity?.cancelled())return fail("已取消",409);
    activity?.record("正在提交模型审阅请求");
-   const response=await api("","POST",{model,reasoning:{effort:"max"},background:true,stream:true,store:true,instructions:[instructions,reviewSkill,lab?jointInstructions:"",local?.feedbackGuide?.()].filter(Boolean).join("\n"),input:[{role:"user",content}],text:{format:{type:"json_schema",name:"integrity_review",strict:true,schema:lab?jointSchema:schema}}});
+   const mai=!!env.MAI_RESPONSES_URL;
+   const response=await api("","POST",{model,reasoning:{effort:"max"},...mai?{store:false}:{background:true,store:true},stream:true,instructions:[instructions,reviewSkill,lab?jointInstructions:"",local?.feedbackGuide?.()].filter(Boolean).join("\n"),input:[{role:"user",content}],text:{format:{type:"json_schema",name:"integrity_review",strict:true,schema:lab?jointSchema:schema}}}).catch(error=>{
+    if(!mai)throw error;
+    return null;
+   });
+   if(!response)return fail("连接 MAI LLM Proxy 失败，请在 VS Code 中启动代理并检查 Copilot 登录状态。",502);
+   if(!response.ok&&mai){
+    await response.body?.cancel();
+    return fail("MAI LLM Proxy 未接受请求（"+response.status+"），请检查 Copilot 登录状态、模型权限和文件大小。",502);
+   }
    if(!response.ok)return fail("OpenAI 未接受请求（"+response.status+"），请核对模型权限、API 配额和文件大小。未切换模型。",502);
-   job=await startStream(response,receipt(key,report.created));
+   job=await startStream(response,receipt(key,report.created),mai?"mai_"+key:undefined);
    if(!job)throw Error();
    report.mode="GPT-6.3 Astra · Max · 深度检测中";
   }
@@ -76,7 +96,7 @@ async function handle(req:Request){
    await bucket.put(target,JSON.stringify(report));
    await db.prepare("INSERT INTO papers (id,owner,title,created,mode,state,count,job,extension) VALUES(?,?,?,?,?,?,?,?,?)")
    .bind(key,user,title,report.created,ai?"GPT-6.3 Astra · Max":"规则筛查",job?"pending":"done",report.findings.length,job,extension).run();
-  }catch(e){await bucket.delete([source,target]);if(job)await api("/"+job+"/cancel","POST").catch(()=>{});throw e}
+  }catch(e){await bucket.delete([source,target]);if(job){await api("/"+job+"/cancel","POST").catch(()=>{});forget(job)}throw e}
   if(activity)report.events=activity.items;
   return json({id:key,report,state:job?"pending":"done"});
  }
@@ -122,7 +142,7 @@ async function handle(req:Request){
   const res=up.ok?await up.json() as any:{status:"failed"};
   if(["queued","in_progress"].includes(res.status)){
    const path="/"+row.job+"?stream=true";
-   observed(row.job,res.status,local?.events&&!local.stopping?()=>api(path):undefined,receipt(id,row.created));
+   observed(row.job,res.status,local?.events&&!local.stopping&&!env.MAI_RESPONSES_URL?()=>api(path):undefined,receipt(id,row.created));
   }else{
    receipt(id,row.created)(res);
    if(res.status==="cancelled"||res.status==="canceled"){

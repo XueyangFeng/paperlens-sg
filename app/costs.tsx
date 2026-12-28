@@ -51,7 +51,7 @@ export function CostPanel({costs,owner,title}:{costs:Costs,owner?:string,title:s
    <dl>{metrics.map(([label,t])=><div key={label}><dt>{label}</dt><dd>{amount(t)}</dd></div>)}</dl>
    <div className="costTabs">{(["day","month"] as const).map(k=><button key={k} aria-expanded={period===k} onClick={()=>change(k===period?undefined:k)}>{k==="day"?"每日":"每月"}<ChevronDown/></button>)}</div>
   </div>
-  {(total.pending+total.missing>0||period)&&<p className="costNote">已统计 {total.priced} 次{total.pending>0&&`，另有 ${total.pending} 次进行中`}{total.missing>0&&`，${total.missing} 次缺少用量数据`}。按提交日期汇总，含已删除论文。实际费用以 OpenAI 账单为准。</p>}
+  {(total.pending+total.missing>0||period)&&<p className="costNote">已统计 {total.priced} 次{total.pending>0&&`，另有 ${total.pending} 次进行中`}{total.missing>0&&`，${total.missing} 次缺少用量数据`}。按提交日期汇总，含已删除论文。实际费用以服务商账单为准。</p>}
   {period&&(entries.size?<div className="costTable"><table>
    <thead><tr><th>{period==="day"?"日期":"月份"}</th><th>已统计</th><th>待统计</th><th>无数据</th><th>预估费用</th></tr></thead>
    <tbody>{Array.from(entries,([key,t])=><tr key={key}><th>{key}</th><td>{t.priced}</td><td>{t.pending}</td><td>{t.missing}</td><td>{amount(t)}</td></tr>)}</tbody>

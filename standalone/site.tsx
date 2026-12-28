@@ -20,7 +20,7 @@ async function call(path:string,body?:Record<string,unknown>){
 function Header({user}:{user?:User}){
  return <header><div className={"bar authBar"+(location.hash.startsWith("#admin/")?" wideReport":"")}><a className="logo" href="/"><img src="/favicon.svg" alt=""/>PaperLens</a><div className="account">{user&&<a href="#password" className="accountEmail">{user.email}</a>}<a href="/" className="link">{user?"回到工作台":"查看检测功能"}</a>{user&&<a href="#logout">退出</a>}</div></div></header>
 }
-function Auth({user,page}:{user?:User,page:string}){
+function Auth({user,page,mai}:{user?:User,page:string,mai?:boolean}){
  const register=page==="register",change=page==="password",title=change?"修改密码":register?"注册账户":"登录论文镜";
  const [msg,setMsg]=useState(""),[busy,setBusy]=useState(false),[show,setShow]=useState(false);
  return <><Header user={user}/><main className="authMain"><form className="card loginForm" onSubmit={async e=>{
@@ -37,7 +37,7 @@ function Auth({user,page}:{user?:User,page:string}){
  <label>{change?"当前密码":"密码"}<div><LockKeyhole/><input name="password" type={show?"text":"password"} autoComplete={register?"new-password":"current-password"} placeholder={register?"至少 10 位，含字母和数字":"请输入密码"} required maxLength={128}/><button type="button" aria-label="切换密码显示" onClick={()=>setShow(!show)}>{show?<EyeOff/>:<Eye/>}</button></div></label>
  {change&&<label>新密码<div><LockKeyhole/><input type="password" name="next" placeholder="至少 10 位，含字母和数字" autoComplete="new-password" required maxLength={128}/></div></label>}
  {(register||change)&&<label>确认密码<div><LockKeyhole/><input type="password" name="confirm" placeholder="再次输入新密码" autoComplete="new-password" required maxLength={128}/></div></label>}
- {register&&<label className="disclosure"><input name="accept" type="checkbox" required/>我了解资料存储在新加坡，管理员可查看邮箱、登录时间、原稿、代码和报告。送审版本会归档，AI 审阅会向 OpenAI 发送论文和代码片段。</label>}
+ {register&&<label className="disclosure"><input name="accept" type="checkbox" required/>我了解资料存储在{mai?"本机":"新加坡"}，管理员可查看邮箱、登录时间、原稿、代码和报告。送审版本会归档，AI 审阅会{mai?"通过本机 MAI LLM Proxy 向远程模型":"向 OpenAI"}发送论文和代码片段。</label>}
  {msg&&<div className="alert" role="alert">{msg}</div>}
  <button disabled={busy} className="primary start">{busy?"正在提交…":change?"保存新密码":register?"创建账户":"登录"}</button>
  {!change&&<p>{register?"已有账户？":"第一次使用？"} <a className="link" href={register?"#login":"#register"}>{register?"返回登录":"注册账户"}</a></p>}
@@ -86,7 +86,7 @@ function Admin({user}:{user:User}){
  </main></>
 }
 function Site(){
- const [page,setPage]=useState(location.hash.slice(1)),[data,setData]=useState<{user?:User,enabled:boolean}>(),[err,setErr]=useState("");
+ const [page,setPage]=useState(location.hash.slice(1)),[data,setData]=useState<{user?:User,enabled:boolean,mai?:boolean}>(),[err,setErr]=useState("");
  useEffect(()=>{const h=()=>{setPage(location.hash.slice(1));window.scrollTo(0,0)};
  const update=()=>call("session").then(setData).catch(()=>setErr("连接服务失败，请刷新重试。"));
  void update();window.addEventListener("hashchange",h);window.addEventListener("pageshow",update);
@@ -94,9 +94,9 @@ function Site(){
  useEffect(()=>{if(page==="logout")call("logout",{}).then(()=>location.replace("/")).catch(()=>setErr("未能退出，请刷新重试。"))},[page]);
  if(err||!data||page==="logout")return <main>{err||"正在加载账户…"}</main>;
  const u=data.user;
- if(!u&&(["login","register","admin","password"].includes(page)||/^(admin|report|running)\/[a-f0-9-]{36}$/.test(page)))return <Auth key={page} page={page==="register"?"register":"login"}/>;
+ if(!u&&(["login","register","admin","password"].includes(page)||/^(admin|report|running)\/[a-f0-9-]{36}$/.test(page)))return <Auth mai={data.mai} key={page} page={page==="register"?"register":"login"}/>;
  if(u&&page==="password")return <Auth user={u} page="password"/>;
  if(u?.role==="admin"&&(page==="admin"||page.startsWith("admin/")))return <Admin user={u}/>;
- return <Workspace key={u?.email||'guest'} local admin={u?.role==='admin'} name={u?.email||""} auth={u?"#logout":"#login"} enabled={data.enabled}/>;
+ return <Workspace mai={data.mai} key={u?.email||'guest'} local admin={u?.role==='admin'} name={u?.email||""} auth={u?"#logout":"#login"} enabled={data.enabled}/>;
 }
 createRoot(document.getElementById('root')!).render(<Site/>);

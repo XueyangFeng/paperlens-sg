@@ -43,4 +43,8 @@ const DB={prepare(sql){const st=db.prepare(sql);return{bind(...params){return{
  }
 }}}}};
 const secret=process.env.CREDENTIALS_DIRECTORY;
-export const env={DB,BUCKET,OPENAI_API_KEY:secret?readFileSync(join(secret,"openai"),"utf8").trim():""};
+// Only the loopback preview may use the MAI extension. Never forward a server key to it.
+const maiPort=process.env.PAPERLENS_LOCAL==='1'&&process.env.PAPERLENS_PUBLIC!=='yes'&&process.env.PAPERLENS_MAI_PORT;
+if(maiPort&&(!/^[1-9]\d{0,4}$/.test(maiPort)||Number(maiPort)>65535))throw Error("Invalid PAPERLENS_MAI_PORT");
+export const env={DB,BUCKET,MAI_RESPONSES_URL:maiPort?`http://127.0.0.1:${maiPort}/v1/responses`:undefined,
+ OPENAI_API_KEY:maiPort?"local":secret?readFileSync(join(secret,"openai"),"utf8").trim():""};

@@ -7,7 +7,7 @@ import {Log,Cancel} from "./activity";
 import {LabPanel} from "./lab";
 import {codeTotal} from "./code-checks";
 import {CitationPanel,useCitations} from "./citations";
-import {reportData,riskName,warning,labels,meaning,guide,evidence,verdict,plainStatus} from "./report-data";
+import {reportData,riskName,warning,labels,meaning,guide,describeFinding,proofHeadings,verdict,plainStatus} from "./report-data";
 import {reviewRows,postingIssue} from "./integrity";
 import {SubmissionStatus} from "./submission";
 import {citationText,withCitations} from "./citation-report";
@@ -59,25 +59,49 @@ function Comparison({data}:{data:NonNullable<Report["comparison"]>}){
 }
 function FindingCard({row,id,print,children}:{row:Row,id?:string,print?:boolean,children?:React.ReactNode}){
  return <article className="card proof" data-check={row.code}>
- <div className="proofHead"><span className={"tag "+tone(row.status)}>{mark(row.status)} {riskName(row)}</span><small>{row.group} · {row.code} · {statusName(row.type)}</small></div>
+ <div className="proofHead"><span className={"tag "+tone(row.status)}>{mark(row.status)} {riskName(row)}</span><small>{row.group} · {row.code} · {!id&&row.hits.some(f=>f.summary)?"AI 审阅示例":statusName(row.type)}</small></div>
  <h3>{row.label}</h3>
- {row.brief&&<p className="basis">{row.brief}</p>}
- {row.highKind&&row.hits[0].coreLink&&<p className="coreLink"><strong>对核心结论的影响</strong>{row.hits[0].coreLink}</p>}
- {!row.brief&&row.hits.length>0&&<p className="basis">{row.note||row.hits[0].reason||row.hits[0].evidence}</p>}
- {row.hits.length>0&&!print?<details className="reasonDetails"><summary>查看原文、判断依据和复核方法 <ChevronDown/></summary><ProofDetails row={row} id={id}/></details>:<ProofDetails row={row} id={id}/>}
+ {row.hits.length>0&&!print?<details className="reasonDetails" data-key={"proof-"+row.code}>
+  <summary>
+   <span className="proofPreview">{row.hits[0].summary||row.brief||row.hits[0].reason||row.note||row.hits[0].evidence}</span>
+   <span className="proofToggle"><span className="whenClosed">查看原文、判断依据和复核方法</span><span className="whenOpen">收起详情</span><ChevronDown/></span>
+  </summary>
+  <ProofDetails row={row} id={id}/>
+ </details>:<ProofDetails row={row} id={id} print={print}/>}
  {children}
  </article>
 }
-function ProofDetails({row,id}:{row:Row,id?:string}){
+function ProofDetails({row,id,print}:{row:Row,id?:string,print?:boolean}){
  return <>
- {(!row.hits.length||row.brief&&row.note&&!row.note.startsWith("旧版"))&&<p className="basis">{row.note}</p>}
- {!row.hits.length&&row.method&&<p>{row.method}</p>}
- {row.cleared.length>0&&<details><summary>查看已排除的程序候选 <ChevronDown/></summary>{row.cleared.map((f,i)=><section key={i}><b>{f.where}</b>{id&&<Original id={id} where={f.where}/>}<p>{f.evidence}</p>{f.reason&&<p>复核依据　{f.reason}</p>}</section>)}</details>}
- {row.hits.map((f,i)=><section key={i}>
- <div className="evidenceTitle">证据 {i+1} / {row.hits.length}　·　{levels[["优先复核","建议复核","信息提示"].indexOf(f.priority)]}</div>
- {id&&<Original id={id} where={f.where}/>}
- {evidence(row,f).map(([key,val])=><div className={"fact"+(key==="原文与数据"?" quote":"")} key={key}><b>{key}</b><span>{val}</span></div>)}
- </section>)}</>
+ {!row.hits.length&&<><p className="basis">{row.note}</p>{row.method&&<p>{row.method}</p>}</>}
+ {row.hits.map((f,i)=>{
+  const {summary,figures,impact,steps,level,details}=describeFinding(row,f);
+  return <section className="findingStory" key={i}>
+   {row.hits.length>1&&<div className="evidenceTitle">证据 {i+1} / {row.hits.length}　·　{[level,f.highKind].filter(Boolean).join(" · ")}</div>}
+   <h4>{proofHeadings[0]}</h4>
+   <p className="findingSummary">{summary}</p>
+   <h4>{proofHeadings[1]}</h4>
+   <div className="findingEvidence">
+    {figures.length>0&&<dl className="findingFigures" aria-label="关键数据对照">
+     {figures.map(({label,value},n)=><div key={n}><dt>{label}</dt><dd>{value}</dd></div>)}
+    </dl>}
+    <p>{f.evidence}</p>
+    <div className="findingSource"><span>{f.where}</span>{id&&<Original id={id} where={f.where}/>}</div>
+   </div>
+   <h4>{proofHeadings[2]}</h4>
+   <p>{impact}</p>
+   <h4>{proofHeadings[3]}</h4>
+   {steps.length===1?<p>{steps[0]}</p>:<ol>{steps.map((step,n)=><li key={n}>{step}</li>)}</ol>}
+   <details className="proofNotes" open={print} data-key={"notes-"+row.code+"-"+i}>
+    <summary>查看判断依据与核查记录 <ChevronDown/></summary>
+    {details.map(({label,text})=><p key={label}><b>{label}</b>　{text}</p>)}
+    {i===0&&row.note&&<p className="basis"><b>整项核查</b>　{row.note}</p>}
+    <p><b>问题分类</b>　{f.category||"程序识别的异常"}</p>
+   </details>
+  </section>
+ })}
+ {row.cleared.length>0&&<details data-key={"excluded-"+row.code}><summary>查看已排除的程序候选 <ChevronDown/></summary>{row.cleared.map((f,i)=><section key={i}><b>{f.where}</b>{id&&<Original id={id} where={f.where}/>}<p>{f.evidence}</p>{f.reason&&<p>复核依据　{f.reason}</p>}</section>)}</details>}
+ </>
 }
 const filters=["全部","有风险",...labels,...highKinds,"审阅中"];
 function Elapsed({start}:{start:number}){
@@ -129,16 +153,13 @@ export function Result({r:original,id,pending=false,retry,citations=false,cancel
   pick(code==="E01"&&!trialRow?.hits.length?code:"");setQ("");setFilter("全部");setRisk("");
   requestAnimationFrame(()=>{
    const card=root.current?.querySelector<HTMLElement>('[data-check="'+code+'"]');
-   if(code==="E01"&&card){
+   if(card){
     const details=card.querySelector<HTMLDetailsElement>(".reasonDetails");
     if(details)details.open=true;
     card.tabIndex=-1;
     card.focus({preventScroll:true});
     card.scrollIntoView({block:"start"});
-    return;
    }
-   card?.scrollIntoView({block:"center"});
-   card?.querySelector<HTMLButtonElement>(".riskFeedback>button")?.focus({preventScroll:true});
   });
  }
  const cancelled=r.mode.includes("已取消");
