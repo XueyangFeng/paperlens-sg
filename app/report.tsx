@@ -29,6 +29,9 @@ export function Catalog({initial=""}:{initial?:string}){
  return <>
  {<div className="intro"><div><h1>检测清单说明</h1><p>共 {groups.length} 个专题、{checks.length} 项。点击专题查看具体内容。</p></div><button className="outline" onClick={()=>save(groups.flatMap(g=>g.items.map(c=>[g.section,g.title,c.code,c.label,c.type].join(","))).join("\n").replace(/^/,"维度,专题,编号,检查项,核验方式\n"),"论文镜-检查清单.csv","text/csv")}><FileDown/>下载清单</button></div>}
  <div className="card library"><Mapping/></div>
+ <section className="card library feedbackExamples"><h2>误报反馈示例</h2><p>以下为复核反馈示例，说明检查项需要结合图表用途、实际条件与论文设定判断。</p>
+ {[ ["E04","该处曲线为柱状图，不适合用“三个点这样的形状很容易经放大和平移重合”作为判断依据；柱状图不需要做整体抬高、缩放或翻转检测。"], ["R08","退化或边界情形的判断过于严苛。“组损失波动为零时仍需作除法”在实际情形中几乎不可能发生。"], ["F01","此处为 problem setting 示意图，不需要检查“完全相同的画面经裁剪、调色后的重复”。"], ["R10","理论分析可能基于特定假设，不必要求其完美覆盖实际算法。"], ["R12","构造的反例不符合论文设定中的实际意义。"] ].map(([code,reason])=><article key={code}><strong>{code} · 误报</strong><p>{reason}</p></article>)}
+ </section>
  <div className="card library">
  <div className="tools"><label className="search"><Search/><input placeholder="搜索项目或编号" value={q} onChange={e=>setQ(e.target.value)}/></label><select value={method} onChange={e=>setMethod(e.target.value)} aria-label="核验方式"><option value="">全部方式</option>{["规则筛查","AI 审阅","外部核验"].map(x=><option key={x}>{x}</option>)}</select></div>
  <div className="tabs">{["",...sections].map(s=><button key={s} className={s===filter?"chosen":""} onClick={()=>setFilter(s)}>{s||"全部"}</button>)}</div>
