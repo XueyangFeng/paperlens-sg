@@ -80,7 +80,7 @@ export function reportData(r:Report,rows:Row[],pending:boolean,progress:string,c
  for(const x of rows){
   blocks.push({kind:"rule",text:[x.code,x.status,x.group,x.label].join("   ")});
   note(x.note||x.method||x.status);
-  for(const f of x.cleared)note(f.where+"  "+f.evidence);
+  for(const f of x.cleared)note(["已排除的候选",f.where,f.evidence,f.reason].filter(Boolean).join("　"));
  }
  section("核验范围与方法");
  note(r.reference?"对照材料　"+r.reference:"未提供对照材料");

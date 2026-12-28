@@ -1,3 +1,4 @@
+import {caseCodes} from "./review-skill";
 import {z} from 'zod';
 import {checks,type Report} from './checks';
 export const statuses=checks;
@@ -8,7 +9,8 @@ const str={type:"string"};
 const obj=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
 const categories=["疑似数据编造","疑似数据篡改","疑似不当挪用","可复现性","报告或制图错误","材料不足"] as const;
 const issue=obj({category:{type:"string",enum:categories},corroboration:str,where:str,evidence:str,reason:str,alternative:str,impact:str,advice:str,priority:{type:"string",enum:priorities}});
-export const schema=obj({items:{type:"array",items:obj({code:{type:"string",enum:[...codes]},status:{type:"string",enum:states},basis:str,issues:{type:"array",items:issue}})}});
+const exclusion=obj({id:{type:"integer"},check:{type:"string",enum:caseCodes},reason:str});
+export const schema=obj({items:{type:"array",items:obj({code:{type:"string",enum:[...codes]},status:{type:"string",enum:states},basis:str,issues:{type:"array",items:issue}})},exclusions:{type:"array",items:exclusion}});
 import {codeItems} from "./code-checks";
 const crossStates=["需复核","未见异常","材料不足","不适用"] as const;
 export const jointSchema=obj({...schema.properties,codeReview:{type:"array",items:obj({code:{type:"string",enum:codeItems.map(x=>x.code)},status:{type:"string",enum:crossStates},file:{type:"integer"},line:{type:"integer"},basis:str})}});

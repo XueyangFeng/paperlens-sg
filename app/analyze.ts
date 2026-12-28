@@ -1,3 +1,4 @@
+import {doiContinuation} from "./doi.mjs";
 import type {Input} from "./read";
 import type {Report,Finding} from "./checks";
 import {mergeRepeats,numeric} from "./audit";
@@ -42,7 +43,8 @@ function stats(s:string,loc:string,run:(c:string)=>void,flag:(code:string,loc:st
  const metric=(key:string)=>s.match(new RegExp("(?:"+key+")\\s*[:=：]\\s*"+num,"i"))?.[1];
  const n=Number(metric("\\bn|样本量")),mean=metric("均值|\\bmean|\\bM"),sd=metric("\\bSD|标准差"),se=metric("\\bSE|标准误");
  if(n>1&&Number.isInteger(n)){
-  if(mean&&/整数评分|整数计分|integer (?:scores?|ratings?)|likert/i.test(s)){
+  const aggregate=/\bweighted\s+mean\b|\bmean\s+across\s+(?:runs|trials|items)\b|加权均值|加权平均|多题平均|多轮平均/i.test(s);
+  if(mean&&!aggregate&&/整数评分|整数计分|integer (?:scores?|ratings?)|likert/i.test(s)){
    run("D01");
    if(Math.abs(n*(+mean)-Math.round(n*(+mean)))>n*tolerance(mean)+1e-8)
     flag("D01",loc,s.slice(0,180)+"；均值乘以样本量为 "+Number((n*+mean).toFixed(6))+"，舍入区间内无整数。","核对是否为单项整数、等权且无缺失的得分。多题平均或加权可解释这一现象。");
@@ -133,9 +135,13 @@ export function analyze(main:Input,ref?:Input):Report{
  if(readable.some(l=>/doi\s*:|doi\.org\//i.test(l.s)))run("J04");
  for(const [dataset,paired] of [[other,true],[mainLines,false]] as const){
   avg=0;block++;
-  for(const {s,loc} of dataset){
+  for(const [line,{s,loc}] of dataset.entries()){
    if(s.length>5000&&!report.notes.includes("超长行未参与表格推断。"))report.notes.push("超长行未参与表格推断。");
-   if(/(?:avg\.?|mean|平均值?|均值)\s*\|?$/i.test(s))avg=25;
+   const weighted=/\b(?:weighted|micro)[\s_-]*(?:avg|mean|average)|加权(?:平均|均值)|\b(?:avg|mean)\s*@\s*\d/i.test(s);
+   const lastMean=/(?:\bavg\.?|\bmean|平均值?|均值)\s*\|?$/i.test(s);
+   if(weighted)avg=0;
+   else if(lastMean)avg=25;
+   else if(/^(?:〔第 \d+ 页〕|Table\s+\d|表\s*\d)|\bavg\b|\bmean\b|平均|均值/i.test(s))avg=0;
    const fixed=s.replace(/(\d)\s*\.\s+(\d)/g,"$1.$2").replace(/(\d)\s+\.(\d)/g,"$1.$2");
    if(!paired){
     const pairs=Array.from(fixed.matchAll(/(\d+(?:\.\d+)?)\s*±\s*(\d+\.\d+)/g),m=>m[1]+"±"+m[2]);
@@ -146,7 +152,8 @@ export function analyze(main:Input,ref?:Input):Report{
    const nums=first>=0?unit.slice(first):[],v=nums.map(x=>Number(x.replace("%","")));
    if(v.length>=3&&v.length<=150&&v.every(Number.isFinite)){
     if(v.length>=4&&new Set(v).size>=3)rows.push({v,loc:(paired?"对照 ":"")+loc,s,ref:paired,block,label:unit.slice(0,first).join(" ").toLowerCase()});
-    if(!paired&&(avg>0||/mean|avg|平均|均值/i.test(s))){
+    const inlineMean=/(?:\bmean\b|\bavg\b|平均值?|均值)\s*[:：=|]?\s*-?[\d.]+%?\s*\|?$/i.test(s);
+    if(!paired&&!weighted&&(avg>0||inlineMean)){
      run("A01");const mean=v.slice(0,-1).reduce((a,b)=>a+b,0)/(v.length-1);
      const tol=Math.max(...nums.map(n=>0.5*10**-(n.replace("%","").split(".")[1]?.length||0)));
      if(Math.abs(mean-v.at(-1)!)>2*tol+1e-8)flag("A01",loc,s+"；按等权重算为 "+Number(mean.toFixed(5))+"。","核对列范围、分组权重和缺失值。");
@@ -154,7 +161,14 @@ export function analyze(main:Input,ref?:Input):Report{
    }else block++;
    avg--;if(paired)continue;
    stats(s,loc,run,flag);
-   for(const [c,re,hint] of patterns){const m=re.exec(s);if(m)flag(c,loc,s.slice(Math.max(0,m.index-32),m.index+115),hint,c==="L04"?"信息提示":"建议复核")}
+   // Keep line numbers and other checks on the original text.
+   let doiLine=s;
+   for(let j=1;j<=2;j++){
+    const suffix=doiContinuation(doiLine,dataset[line+j]?.s);
+    if(!suffix)break;
+    doiLine+=suffix;
+   }
+   for(const [c,re,hint] of patterns){const m=re.exec(c==="J04"?doiLine:s);if(m)flag(c,loc,s.slice(Math.max(0,m.index-32),m.index+115),hint,c==="L04"?"信息提示":"建议复核")}
    for(const m of s.matchAll(/(\d+)\s*\/\s*(\d+)\s*[（(=：:]\s*(\d+(?:\.\d+)?)\s*%/g)){
     if(+m[2]>0)run("A05");const expected=100*(+m[1])/(+m[2]);
     if(+m[2]>0&&Math.abs(expected-Number(m[3]))>0.50001*10**-(m[3].split('.')[1]?.length||0))flag("A05",loc,m[0]+"，重算为 "+expected.toFixed(3)+"%","核实分母、计数和报告精度。","优先复核");
@@ -171,8 +185,11 @@ export function analyze(main:Input,ref?:Input):Report{
    if(refs){
     const m=s.match(/^\[(\d+)\]/);
     if(m){run("J02");if(ids.has(m[1]))flag("J02",loc,m[0]+" 同时见 "+ids.get(m[1]),"检查是否有多组独立编号。");ids.set(m[1],loc)}
-    for(const x of s.matchAll(/\b10\.\d{4,9}\/[-._;()/:a-z0-9]+/ig)){
-     run("J03");let d=x[0].toLowerCase().replace(/[.;]+$/,"");if(seen.has(d))flag("J03",loc,d+" 同时见 "+seen.get(d),"确认是否同一作品的多个条目。");seen.set(d,loc)
+    for(const x of doiLine.matchAll(/\b10\.\d{4,9}\/[-._;()/:a-z0-9]+/ig)){
+     if((x.index??0)>=s.length)continue; // A complete DOI on the next line is counted there.
+     const d=x[0].toLowerCase().replace(/[.;]+$/,"");
+     if(d.endsWith("/"))continue;
+     run("J03");if(seen.has(d))flag("J03",loc,d+" 同时见 "+seen.get(d),"确认是否同一作品的多个条目。");seen.set(d,loc)
     }
    }else for(const c of s.matchAll(/\[(\d{1,3})\]/g))cites.set(c[1],loc);
    const norm=s.replace(/\s/g,"").toLowerCase();
@@ -280,7 +297,7 @@ export function analyze(main:Input,ref?:Input):Report{
   curves.push({...c,ref:false});
  }
  if(main.curves.length||csv.length)report.notes.push("随机指纹取 122 个种子，均匀与正态抽样，起点偏移 0–24，比较前 12–48 个点。未覆盖去趋势、复杂平滑及所有可能的脚本。");
- for(const [code,count] of Object.entries(counts))if(count>60)report.notes.push(code+" 命中 "+count+" 处，仅保留前 60 处证据。");
+ for(const [code,count] of Object.entries(counts))if(count>60){report.limited!.push(code);report.notes.push(code+" 命中 "+count+" 处，仅保留前 60 处证据。")}
  report.findings=mergeRepeats(report.findings);
  if(rows.length>reduced.length)report.limited!.push("B01","B02","B03","B04","B05","B06","B07","B13");
  if(ref&&(words(main.text).length>120000||words(ref.text).length>120000))report.limited!.push("I02");

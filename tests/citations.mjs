@@ -46,3 +46,5 @@ assert.equal(results.filter(x=>x.error).length,5);
 check(r,results,'ok');
 globalThis.fetch=original;
 console.log('Citation parsing, six decisions, disclosure, provider errors and metadata-only queries passed.');
+const wrapped=extractReferences('References\n[1] Author (2022). Title. doi:10.1234/v1/\n2022.demo.11\n[2] Author (2023). Title. doi:10.5678/x-\n123-7\n[3] Author (2024). Title. doi:10.9123\n/abc-34');
+assert.deepEqual(wrapped.rows.map(x=>x.doi),['10.1234/v1/2022.demo.11','10.5678/x-123-7','10.9123/abc-34']);

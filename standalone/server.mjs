@@ -1,3 +1,4 @@
+import {feedbackRequest,feedbackGuide} from "./feedback.mjs";
 import {sign,delivery,sendMaterials,inDelivery} from "./submission.mjs";
 import {scan,unpack} from "./code-scan.mjs";
 import {recordCost,paperCost,costs} from "./billing.mjs";
@@ -128,7 +129,7 @@ const log=(u,op,id)=>db.prepare("INSERT INTO admin_log VALUES(?,?,?,?)").run(u.i
 const jobs=new Map();
 async function reportRequest(request,userId,lab,activity){
  const key=new URL(request.url).searchParams.get('id');
- const run=()=>context.run({userId,lab,activity,delivery,events,recordCost,paperCost,stopping:stopping(key)},()=>papers(request));
+ const run=()=>context.run({userId,lab,activity,feedbackGuide,delivery,events,recordCost,paperCost,stopping:stopping(key)},()=>papers(request));
  if(!key||request.method!=="POST")return run();
  const jobKey=userId+':'+key;
  let job=jobs.get(jobKey);
@@ -202,6 +203,10 @@ async function serve(req){
   if(user.role!=='admin')return fail("没有管理员权限",403);
   log(user,'dashboard','all');
   return json({users:db.prepare("SELECT id,email,role,created,last_login FROM users ORDER BY created DESC").all(),papers:listPapers(),costs:costs()});
+ }
+ if(path==='/api/feedback'){
+  if(method!=='GET'&&!allow('feedback:'+user.id,90,60000))return fail("操作频繁，请稍后重试。",429);
+  return feedbackRequest({id,user,method,url,raw,fail,json});
  }
  if(path==='/api/citations'){
   const paper=db.prepare("SELECT owner FROM papers WHERE id=?").get(id||'');

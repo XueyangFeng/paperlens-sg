@@ -1,4 +1,5 @@
 // Only bibliographic fields are queried. Raw manuscript text stays out of requests.
+import {doiContinuation} from "../app/doi.mjs";
 export function normalize(s=''){
  return s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/<[^>]*>/g,' ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 }
@@ -58,6 +59,7 @@ export function extractReferences(text){
  if(!h)warnings.push('未找到书目标题，按文末编号识别，请核对条目范围。');
  let current;
  for(const l of lines){
+  if(current&&doiContinuation(current.raw,l)){current.raw+=l;continue}
   const m=numbered.exec(l);
   const start=numberedCount?!!m:(!current||/^.{2,150}?(?:\((?:19|20)\d\d[a-z]?\)|[.,]\s*(?:19|20)\d\d[.,])/.test(l)||/^[\p{Lu}][\p{L}'-]+,\s*[A-Z]\./u.test(l));
   if(start){

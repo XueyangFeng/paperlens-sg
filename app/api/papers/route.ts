@@ -2,6 +2,7 @@ import {env} from "cloudflare:workers";
 import {getChatGPTUser} from "../../chatgpt-auth";
 import {startStream,preview,observed,forget,applyItems,applyCode,jointSchema,jointInstructions,instructions,schema,statuses} from "../../review";
 import {model,type Report} from "../../checks";
+import {candidates,reconcile,reviewSkill} from "../../review-skill";
 import {analyze} from "../../analyze";
 import {z} from "zod";
 import {Buffer} from "node:buffer";
@@ -23,6 +24,7 @@ async function handle(req:Request){
  const account=await getChatGPTUser();
  const user=account?.userId;
  const local=account as {
+  feedbackGuide?:()=>string,
   recordCost?:(id:string,uid:string,created:number,model:string,usage:unknown)=>void,
   paperCost?:(id:string,uid:string)=>Report["cost"],
   delivery?:(id:string)=>Report["delivery"],
@@ -58,12 +60,12 @@ async function handle(req:Request){
    report.processed=[];
    const usage=await db.prepare("SELECT count(*) n FROM papers WHERE owner=? AND state='pending'").bind(user).first<number>("n");
    if(usage&&usage>=2)return fail("已有两篇正在审阅，请先查看它们的进度。",429);
-   const content:unknown[]=[{type:"input_text",text:JSON.stringify({核算记录:report.basis,范围:report.notes,程序候选:report.findings.slice(0,40).map(f=>[f.code,f.where,f.evidence.slice(0,180)]),对照材料:ref?.text,主论文:extension==="pdf"?"见附件":main.text})}];
+   const content:unknown[]=[{type:"input_text",text:JSON.stringify({核算记录:report.basis,范围:report.notes,程序候选:candidates(report),对照材料:ref?.text,主论文:extension==="pdf"?"见附件":main.text})}];
    if(extension==="pdf")content.push({type:"input_file",filename:"paper.pdf",file_data:"data:application/pdf;base64,"+Buffer.from(await file.arrayBuffer()).toString('base64')});
    if(lab)content.push({type:"input_text",text:JSON.stringify({源码片段:lab.excerpts,静态核对:lab.info.checks})});
    if(activity?.cancelled())return fail("已取消",409);
    activity?.record("正在提交模型审阅请求");
-   const response=await api("","POST",{model,reasoning:{effort:"max"},background:true,stream:true,store:true,instructions:instructions+(lab?jointInstructions:""),input:[{role:"user",content}],text:{format:{type:"json_schema",name:"integrity_review",strict:true,schema:lab?jointSchema:schema}}});
+   const response=await api("","POST",{model,reasoning:{effort:"max"},background:true,stream:true,store:true,instructions:[instructions,reviewSkill,lab?jointInstructions:"",local?.feedbackGuide?.()].filter(Boolean).join("\n"),input:[{role:"user",content}],text:{format:{type:"json_schema",name:"integrity_review",strict:true,schema:lab?jointSchema:schema}}});
    if(!response.ok)return fail("OpenAI 未接受请求（"+response.status+"），请核对模型权限、API 配额和文件大小。未切换模型。",502);
    job=await startStream(response,receipt(key,report.created));
    if(!job)throw Error();
@@ -140,6 +142,7 @@ async function handle(req:Request){
     report.findings.push(...r.findings.filter(f=>report.reviewed?.includes(f.code)));
     }
     if(!applyCode(report,parsed.codeReview))throw Error();
+    if(Array.isArray(parsed.items))reconcile(report,parsed.exclusions);
     report.mode="GPT-6.3 Astra · Max";row.state="done";
    }catch{
     row.state="failed";report.mode="深度检测未完成";report.notes.push("未收齐完整有效的逐项依据，已保留可用记录，请重检。");

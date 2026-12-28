@@ -85,6 +85,7 @@ export function audit(r:Report,pending=false){
   const independent=r.comparison?.rows.filter(row=>row.codes.split(" ").includes(k))||[];
   const resolvedMatch=["I01","B13"].includes(k)&&processed&&r.reviewed?.includes(k)&&issueList.length>0;
   const cleared=(independent.some(row=>row.status==="未发现问题")||resolvedMatch)&&!issueList.some(f=>f.category)&&!waiting;
+  const excluded=r.excluded?.filter(f=>f.code===k)||[];
   const potential=issueList.filter(f=>f.category!=="材料不足"&&!cleared);
   const hits=potential.map(f=>{
    if(substantive(f))return f;
@@ -98,7 +99,7 @@ export function audit(r:Report,pending=false){
   const status=hits.length?levels[rank(hits[0])]:waiting?"审阅中":r.missing?.includes(k)?"需重检":cleared||verified?"未发现问题":other.length?"证据不足":r.na?.includes(k)?"不适用":external||r.unknown?.includes(k)||limited?"证据不足":checked&&basis?"未发现问题":checked?"待重检":ai&&pending?"审阅中":ai?"待重检":"材料不足";
   const base=(basis?(waiting?basis+" 正在补充全文复核。":basis):"")||(external?"需另行取得授权材料并核验，仅凭现有材料无法判断。":checked?"旧版未保存该项的完整判断依据，建议用新版重检。":ai?(pending?"等待模型返回本项依据。":"未取得本项有效审查记录。"):!r.reference&&["B02","B07","I02","I03","E05"].includes(k)?"需要上传对照材料。":"未提取到符合检查条件的对象，无法排除此项风险。");
   const note=[...independent.map(row=>"专项复算（"+row.status+"）　"+row.verified+" "+row.action),...(independent.length&&cleared&&/^E/.test(k)?["原自动审阅仅解析矢量图。本项结论来自补充的位图读点复算，限所列曲线与预设范围。"]: [base])].join("\n");
-  return {...c,type:r.processed?(external?"文内预审 · 外部核验":ran?"程序核算 + 全文审阅":"全文审阅"):c.type,group:g.title,section:g.section,hits,other,cleared:cleared?issueList:[],status,brief:r.plain?.[k],note:explain(k,note,methods[k]||"",status),method:"",resolved:r.processed?!!processed:!external&&(!!hits.length||!!checked||!!r.na?.includes(k)||!!r.unknown?.includes(k)||!ai)};
+  return {...c,type:r.processed?(external?"文内预审 · 外部核验":ran?"程序核算 + 全文审阅":"全文审阅"):c.type,group:g.title,section:g.section,hits,other,cleared:cleared?issueList:excluded,status,brief:r.plain?.[k],note:explain(k,note,methods[k]||"",status),method:"",resolved:r.processed?!!processed:!external&&(!!hits.length||!!checked||!!r.na?.includes(k)||!!r.unknown?.includes(k)||!ai)};
  }));
 }
 

@@ -21,9 +21,18 @@ if(process.argv[2]==='--fixture'){
  const listen=http.Server.prototype.listen;
  http.Server.prototype.listen=function(port,host){
   assert.equal(host,'127.0.0.1');assert.equal(port,18763);
+  // Optional transport for machines where local TCP stalls during concurrent uploads.
+  if(process.env.PAPERLENS_TEST_SOCKET==='1'){
+   const path=join(root,'http-'+process.pid+'.sock');
+   return listen.call(this,path,()=>process.send({port:path}));
+  }
   return listen.call(this,0,host,()=>process.send({port:this.address().port}));
  };
- const asItems=marker=>codes.map(code=>({code,status:'未见异常',issues:[],basis:'合成材料核对 '+marker+' '+code+'，此为隔离并发测试。'}));
+ const asItems=marker=>codes.map(code=>marker==='CASEJOB0X'&&code==='A01'?
+  {code,status:'异常',basis:marker+' 表 1 明确声明使用等权均值，复算与报告不符。',issues:[{
+   category:'报告或制图错误',corroboration:'',where:'表 1',evidence:'三组均值不符',reason:'总分高于最大分',
+   alternative:'核查列序',impact:'影响主要结论',advice:'请复算均值',priority:'优先复核'
+  }]}:({code,status:'未见异常',issues:[],basis:'合成材料核对 '+marker+' '+code+'，此为隔离并发测试。'}));
  const labChecks=new Map();
  globalThis.fetch=async(url,opts={})=>{
   const path=new URL(url);
@@ -31,6 +40,11 @@ if(process.argv[2]==='--fixture'){
   if(path.pathname==='/v1/responses'&&opts.method==='POST'){
    const payload=JSON.parse(opts.body), marker=(payload.input[0].content[1]?.type==='input_file'?Buffer.from(payload.input[0].content[1].file_data.split(',')[1],'base64').subarray(0,100).toString():payload.input[0].content[0].text).match(/CASE[A-Z0-9]+/)?.[0];
    assert(marker);await sleep(150);
+   if(marker==='CASEGUIDE'){
+    assert(payload.instructions.includes('A01 确认0 误报1 关注分母与汇总口径'));
+    assert(!opts.body.includes('PRIVATE_NOTE')&&!opts.body.includes('CASEJOB0X')&&!opts.body.includes('fixture0@'));
+   }
+   if(marker==='CASEWITHDRAWN')assert(!payload.instructions.includes('全站历史反馈'));
    if(marker==='CASEFAIL')return Response.json({}, {status:503});
    const id='job_'+marker;
    const spec=payload.text.format.schema.properties.codeReview;
@@ -61,7 +75,7 @@ if(process.argv[2]==='--fixture'){
  async function stop(){if(child&&child.exitCode===null&&!child.signalCode){const end=once(child,'exit');child.kill();await end}}
  async function boot(){
   await stop();
-  child=fork(fileURLToPath(import.meta.url),['--fixture',bundle],{env:{PATH:process.env.PATH,TMPDIR:tmpdir(),PAPERLENS_DATA:base,CREDENTIALS_DIRECTORY:base},execArgv:['--no-warnings'],silent:false});
+  child=fork(fileURLToPath(import.meta.url),['--fixture',bundle],{env:{PATH:process.env.PATH,TMPDIR:tmpdir(),PAPERLENS_TEST_SOCKET:process.env.PAPERLENS_TEST_SOCKET,PAPERLENS_DATA:base,CREDENTIALS_DIRECTORY:base},execArgv:['--no-warnings'],silent:false});
   const ready=new Promise((res,rej)=>{
    child.on('message',m=>{if(m.port)res(m.port);if(m.rss)peak=Math.max(peak,m.rss);if(m.poll)polls.push(m.poll)});
    child.once('exit',()=>rej(Error('fixture stopped before ready')));
@@ -75,7 +89,8 @@ if(process.argv[2]==='--fixture'){
    if(Buffer.isBuffer(body))headers['content-type']='multipart/form-data; boundary=PLTest';
    else if(body){headers['content-type']='application/json';body=Buffer.from(JSON.stringify(body))}
    if(body)headers['content-length']=body.length;
-   const req=http.request({host:'127.0.0.1',port,path:'/api/'+path,method,headers,timeout:45000},res=>{
+   const target=typeof port==='string'?{socketPath:port}:{host:'127.0.0.1',port};
+   const req=http.request({...target,path:'/api/'+path,method,headers,timeout:45000},res=>{
     const chunks=[];
     res.on('data',chunk=>chunks.push(chunk));res.on('error',bad);
     res.on('end',()=>{
@@ -204,6 +219,7 @@ if(process.argv[2]==='--fixture'){
    const v=await httpCall(clients[i],'papers?id='+x.data.id);
    assert.equal(v.data.report.processed.length,5);assert(v.data.report.basis.A01.includes('CASEJOB'+i+'X'));
   }
+  if(!baseline)fit((await httpCall(clients[0],'feedback?id='+jobs[0].data.id,'POST',{code:'A01',verdict:'correct',reason:'确认高风险'})).code,409);
   await boot();
   const completed=await bulk(90,45,async j=>{
    const i=j%30,v=await httpCall(clients[i],'papers?id='+jobs[i].data.id,'POST');
@@ -217,6 +233,41 @@ if(process.argv[2]==='--fixture'){
   const all=(await httpCall(admin,'admin')).data;
   assert.equal(all.costs.days.reduce((n,d)=>n+d.nanoUsd,0),30*166800000+2*1600000);
   assert.equal(all.papers.find(p=>p.id===jobs[1].data.id).nanoUsd,166800000);
+  if(!baseline){
+   const id=jobs[0].data.id,path='feedback?id='+id,owner=clients[0];
+   const entry={code:'A01',verdict:'correct',reason:'表 1 核算结果确实不符'};
+   fit((await httpCall(null,path)).code,401);
+   for(const other of [clients[1],admin])for(const method of ['POST','GET','DELETE']){
+    fit((await httpCall(other,path+'&admin=1&code=A01',method,method==='POST'?entry:undefined)).code,404);
+   }
+   for(const invalid of [{code:'A02'},{verdict:'skip'},{reason:'   '},{reason:'x'.repeat(501)},{topic:'任意输入'}]){
+    fit((await httpCall(owner,path,'POST',{...entry,...invalid})).code,400);
+   }
+   fit((await httpCall(owner,path,'POST',entry)).code,200);
+   const edit={verdict:'false_positive',reason:'任务数加权 PRIVATE_NOTE',stamp:0};
+   for(let attempt=0;attempt<2;attempt++)fit((await httpCall(owner,path,'POST',{code:'A01',...edit})).code,200);
+   await boot();
+   assert.deepEqual((await httpCall(owner,path)).data,{A01:edit});
+   const current=(await httpCall(owner,'papers?id='+id)).data.report;
+   assert.equal(current.findings[0].priority,'优先复核');assert(!JSON.stringify(current).includes('PRIVATE_NOTE'));
+   db.exec('DELETE FROM charges');
+   const probe=async marker=>{
+    const next=await upload(clients[72],marker);fit(next.code,200);
+    fit((await httpCall(clients[72],'papers?id='+next.data.id,'DELETE')).code,200);
+   };
+   await probe('CASEGUIDE');
+   fit((await httpCall(owner,path+'&code=A01','DELETE')).code,200);
+   assert.deepEqual((await httpCall(owner,path)).data,{});
+   const cite={code:'J09',verdict:'correct',reason:'已核实 DOI 不匹配',stamp:209};
+   const citePayload=JSON.stringify({rows:[{n:1,raw:'CASEJOB0X Synthetic reference',status:'doi',reason:'标识符与题名不同'}],warnings:[]});
+   db.prepare("UPDATE citations SET stamp=209,state='done',payload=? WHERE id=?").run(citePayload,id);
+   fit((await httpCall(owner,path,'POST',cite)).code,200);
+   db.prepare("UPDATE citations SET stamp=210 WHERE id=?").run(id);
+   fit((await httpCall(owner,path,'POST',cite)).code,409);
+   await probe('CASEWITHDRAWN');
+   fit((await httpCall(owner,path,'POST',entry)).code,200);
+   output('feedback','private explanations, editable, persists across restart, shared hints, withdrawal');
+  }
   for(let i=0;i<30;i++){
    const id=jobs[i].data.id,u=clients[i],source=await httpCall(u,'papers?id='+id+'&source=1');
    assert(source.data.startsWith('Synthetic CASEJOB'+i+'X '));
@@ -227,6 +278,7 @@ if(process.argv[2]==='--fixture'){
   assert.equal(readdirSync(join(base,'objects')).length,200);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM citations').get().n,100);
   assert.equal(await totals(clients[1]),166800000);
+  if(!baseline)assert.equal(db.prepare('SELECT COUNT(*) AS n FROM risk_feedback').get().n,0);
   output('costs','one charge per job, survives deletion, owner and admin isolated');
   assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
   if(!baseline){

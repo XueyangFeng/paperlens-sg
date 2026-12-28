@@ -1,3 +1,5 @@
+import {RiskFeedback,useFeedback} from "./risk-feedback";
+import {citationRisk} from "./feedback";
 import {Log,Cancel} from "./activity";
 import {LabPanel} from "./lab";
 import {codeTotal} from "./code-checks";
@@ -58,20 +60,21 @@ function Comparison({data}:{data:NonNullable<Report["comparison"]>}){
  <p><b>客户端结果　</b>{x.prior}</p><p><b>复核依据　</b>{x.verified}</p><p><b>判断边界与建议　</b>{x.action}</p></section>)}
  {data.charts?.map(c=><figure key={c.label}><img src={c.src} alt={c.label}/><figcaption>{c.label}</figcaption></figure>)}</div>
 }
-function FindingCard({row,id,print}:{row:Row,id?:string,print?:boolean}){
+function FindingCard({row,id,print,children}:{row:Row,id?:string,print?:boolean,children?:React.ReactNode}){
  return <article className="card proof">
  <div className="proofHead"><span className={"tag "+tone(row.status)}>{mark(row.status)} {row.status}</span><small>{row.group} · {row.code} · {statusName(row.type)}</small></div>
  <h3>{row.label}</h3>
  {row.brief&&<p className="basis">{row.brief}</p>}
  {!row.brief&&row.hits.length>0&&<p className="basis">{row.note||row.hits[0].reason||row.hits[0].evidence}</p>}
  {row.hits.length>0&&!print?<details className="reasonDetails"><summary>查看原文、判断依据和复核方法 <ChevronDown/></summary><ProofDetails row={row} id={id}/></details>:<ProofDetails row={row} id={id}/>}
+ {children}
  </article>
 }
 function ProofDetails({row,id}:{row:Row,id?:string}){
  return <>
  {(!row.hits.length||row.brief&&row.note&&!row.note.startsWith("旧版"))&&<p className="basis">{row.note}</p>}
  {!row.hits.length&&row.method&&<p>{row.method}</p>}
- {row.cleared.length>0&&<details><summary>查看已核对的匹配片段 <ChevronDown/></summary>{row.cleared.map((f,i)=><section key={i}><b>{f.where}</b>{id&&<Original id={id} where={f.where}/>}<p>{f.evidence}</p></section>)}</details>}
+ {row.cleared.length>0&&<details><summary>查看已排除的程序候选 <ChevronDown/></summary>{row.cleared.map((f,i)=><section key={i}><b>{f.where}</b>{id&&<Original id={id} where={f.where}/>}<p>{f.evidence}</p>{f.reason&&<p>复核依据　{f.reason}</p>}</section>)}</details>}
  {row.hits.map((f,i)=><section key={i}>
  <div className="evidenceTitle">证据 {i+1} / {row.hits.length}　·　{levels[["优先复核","建议复核","信息提示"].indexOf(f.priority)]}</div>
  {id&&<Original id={id} where={f.where}/>}
@@ -85,8 +88,9 @@ function Elapsed({start}:{start:number}){
  const seconds=Math.max(0,Math.floor((time-start)/1000));
  return <span>已用时 {Math.floor(seconds/60)} 分 {seconds%60} 秒</span>
 }
-export function Result({r:original,id,pending=false,retry,citations=false,cancel}:{cancel?:()=>Promise<void>,citations?:boolean,r:Report,id?:string,pending?:boolean,retry?:()=>void}){
+export function Result({r:original,id,pending=false,retry,citations=false,cancel,feedback=false}:{feedback?:boolean,cancel?:()=>Promise<void>,citations?:boolean,r:Report,id?:string,pending?:boolean,retry?:()=>void}){
  const job=useCitations(citations?id:undefined);
+ const votes=useFeedback(feedback?id:undefined);
  const r=withCitations(original,job.data);
  const rows=reviewRows(r,pending),flagged=rows.filter(x=>x.hits.length).sort((a,b)=>levels.indexOf(a.status)-levels.indexOf(b.status));
  const {root,picked,pick,q,setQ,filter,setFilter,risk,setRisk}=useReportView(id);
@@ -173,7 +177,11 @@ export function Result({r:original,id,pending=false,retry,citations=false,cancel
  <details><summary>分级依据与材料范围 <ChevronDown/></summary><p>{guide}</p><p>{r.reference?"对照材料 · "+r.reference:"未提供对照材料，跨稿结论受限。"}</p>{r.notes.map((s,i)=><p key={i}>{s}</p>)}</details>
  <Mapping rows={rows}/></div>
  {!right.length&&risk&&<div className="card empty">此等级暂无记录。</div>}
- {right.map(x=><FindingCard id={id} key={x.code} row={x}/>)}
+ {votes.error&&flagged.length>0&&<p role="alert">暂时无法读取反馈。<button className="link" onClick={votes.retry}>重新加载</button></p>}
+ {right.map(x=><FindingCard id={id} key={x.code} row={x}>
+  {votes.ready&&x.hits.length>0&&(!citationRisk(x.code)||job.data&&job.data.state!=="running")&&
+   <RiskFeedback key={citationRisk(x.code)?job.data?.stamp:0} store={votes.ready} code={x.code} label={x.label} stamp={citationRisk(x.code)?job.data?.stamp||0:0}/>}
+ </FindingCard>)}
  {r.comparison&&!risk&&(!selected||r.comparison.rows.some(x=>x.codes.split(" ").includes(selected.code)))&&<details className="card extra"><summary>客户端结果对照与原稿复算 · {r.comparison.rows.length} 项 <ChevronDown/></summary><Comparison data={r.comparison}/></details>}
  {!selected&&!risk&&<details className="card extra"><summary>不适用 · {count("不适用")} 项，查看每项原因 <ChevronDown/></summary>{rows.filter(x=>x.status==="不适用").map(x=><p key={x.code}><b>{x.code}　{x.label}</b><br/>{x.note}</p>)}</details>}
  </div></div>

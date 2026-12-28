@@ -159,3 +159,57 @@ assert.deepEqual(audit(focusFixture).filter(x=>x.hits.length).map(x=>[x.code,x.s
 const split=audit({...emptyReview(),reviewed:['A04'],basis:{A04:'全文复核 · 第8页§6.2医疗记录和推荐会话均报告60%训练、10%验证、30%测试，逐项相加均为100%。'}}).find(x=>x.code==='A04');
 assert.match(split.note,/60% \+ 10% \+ 30% = 100%/);
 assert(!split.note.includes("半宽"));
+
+// These are synthetic controls, including actual errors that must survive review.
+const triggered=(text,code)=>analyze(input(text)).findings.filter(f=>f.code===code);
+assert.equal(triggered('Likert integer scores n = 10 weighted mean = 2.55','D01').length,0);
+assert.equal(triggered('Likert integer scores n = 10 mean = 2.55','D01').length,1);
+const wrapped=[
+ 'References',
+ '[1] doi: 10.1234/v1/','2021.demo.11',
+ '[2] doi: 10.1234/v1/','2022.demo.22',
+ '[3] https://doi.org/10.6789/','s01234-012-567-8',
+ '[4] https://doi.org/','10.1234/2022.demo.99',
+ '[5] doi:10.9876','/test.123'
+].join('\n');
+for(const code of ['J03','J04'])assert.equal(triggered(wrapped,code).length,0);
+assert.equal(triggered(wrapped+'\n[6] 10.1234/v1/2021.demo.11','J03').length,1);
+assert.equal(triggered('References\n[1] doi:10.1234/\n[2] Another paper','J04').length,1);
+for(const header of ['Model A B Weighted Mean','Model A B Avg@3','Model Avg A B','Model A B 加权平均']){
+ assert.equal(triggered('Model A B Mean\n'+header+'\nRun 50 60 68','A01').length,0);
+}
+assert.equal(triggered('Model A B Mean\nRun 50 60 68','A01').length,1);
+assert.equal(triggered('| Model | A | B | Mean |\n| Run | 50 | 60 | 68 |','A01').length,1);
+assert.equal(triggered('Run 50 60 Mean: 68','A01').length,1);
+const {reconcile,candidates,reviewSkill}=await load('app/review-skill.ts');
+const {reviewRows,postingIssue}=await load('app/integrity.ts');
+const {reportData}=await load('app/report-data.ts');
+const candidate=analyze(input('Model A B Mean\nRun 50 60 68'));
+assert.equal(candidate.findings.length,1);
+assert(applyItems(candidate,demo,true));
+const decision={id:0,check:"A01",reason:"表 2 脚注明确总分列取自另一组独立任务。"};
+assert.equal(candidates(candidate)[0].code,decision.check);
+assert.match(reviewSkill,/Avg@3/);
+for(const invalid of [undefined,[],[decision,decision],[{...decision,id:40}],[{...decision,check:'B01'}],[{...decision,reason:'  '}] ]){
+ const test=structuredClone(candidate);reconcile(test,invalid);assert.equal(test.findings.length,1);
+}
+for(const extra of [{limited:['A01']},{unknown:['A01']},{na:['A01']},{missing:['A05']},{processed:[]},{reviewed:[]},
+ {findings:[...candidate.findings,{...candidate.findings[0],category:'报告或制图错误'}]}]){
+ const test={...structuredClone(candidate),...extra};reconcile(test,[decision]);assert(test.findings.length);assert(!test.excluded);
+}
+const objective=analyze(input("Accuracy = 120%"));
+assert(applyItems(objective,demo,true));reconcile(objective,[{...decision,check:'A06'}]);
+assert.equal(objective.findings[0].code,'A06');
+const two=structuredClone(candidate);two.findings.push({...two.findings[0],where:'另一处'});
+reconcile(two,[decision]);assert.equal(two.findings.length,1);
+assert.equal(two.findings[0].where,'另一处');assert.equal(audit(two)[0].cleared.length,1);
+const before=reviewRows(candidate,false),completeRefs={state:'done',rows:[]};
+candidate.pledge={};
+assert.match(postingIssue(candidate,before,'done',completeRefs),/风险/);
+reconcile(candidate,[decision]);
+const afterRows=reviewRows(candidate,false);
+assert.equal(afterRows[0].status,'没问题');
+assert.equal(afterRows[0].cleared[0].reason,decision.reason);
+assert.equal(postingIssue(candidate,afterRows,'done',completeRefs),'');
+assert(reportData(candidate,afterRows,false,'').blocks.some(b=>b.text.includes(decision.reason)));
+console.log("Wrapped DOI, aggregation, per-candidate exclusions, PDF evidence and submission gate controls passed.");
